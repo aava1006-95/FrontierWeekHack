@@ -107,3 +107,53 @@ in the observed monitoring period.
 ### Next Step
 
 Challenge 3 - Evaluate AI Agents
+
+## Challenge 3 - Evaluate AI Agents Completed
+
+- [x] Uploaded evaluation dataset with 10 test cases
+- [x] Configured Coherence and Fluency evaluators
+- [x] Investigated initial N/A evaluation scores
+- [x] Identified missing function tool execution
+- [x] Improved agent system instructions
+- [x] Validated agent responses in Foundry Playground
+- [x] Successfully completed the evaluation
+
+### Evaluation Results
+
+| Metric | Result |
+|---|---:|
+| Coherence | 100% |
+| Fluency | 100% |
+
+### Problem Solving
+
+Initial evaluations returned N/A because the agent
+requested the check_thresholds function, which the
+portal evaluation could not execute locally.
+
+Resolved this by updating the agent instructions
+to analyze sensor readings and thresholds directly
+when sufficient data is provided, while retaining
+function calling for other requests.
+
+### Technical Concepts Learned
+
+- LLM-as-a-judge evaluation
+- Evaluation datasets and ground truth
+- Coherence and fluency metrics
+- Aggregate metrics and per-row analysis
+- Evaluation failure debugging
+- Agent versioning
+- Prompt optimization
+- Monitoring versus evaluation
+
+### Limitations
+
+Coherence and fluency measure response quality,
+not necessarily factual accuracy or tool execution.
+Full end-to-end tool evaluation remains separate.
+
+### Next Step
+
+Challenge 4 - Production Workflow and Multi-Agent
+Orchestration
