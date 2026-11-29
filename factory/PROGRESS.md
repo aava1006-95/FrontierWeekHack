@@ -60,3 +60,50 @@ Challenge 1 - Build AI Agents
 ### Next Step
 
 Challenge 2 - Monitor AI Agents
+
+## Challenge 2 - Monitor AI Agents Completed
+
+- [x] Verified Application Insights connection
+- [x] Enabled GenAI tracing
+- [x] Successfully ran monitor.py
+- [x] Inspected agent traces in Microsoft Foundry
+- [x] Explored Application Insights dashboard
+- [x] Reviewed agent invocations and token consumption
+- [x] Inspected latency and error metrics
+- [x] Verified tracing-test-agent execution
+
+### Technical Concepts Learned
+
+- AI observability
+- OpenTelemetry instrumentation
+- Distributed tracing
+- Traces and spans
+- Agent invocation metrics
+- Input and output token consumption
+- Latency and performance monitoring
+- Error tracking
+- Monitoring vs. evaluation
+
+### Observed Monitoring Results
+
+| Agent | Invocations | Tokens | Errors |
+|---|---:|---:|---:|
+| Anomaly Detection Agent | 4 | 8460 | 0 |
+| Fault Diagnosis Agent | 2 | 5510 | 0 |
+| Tracing Test Agent | 2 | 2250 | 0 |
+
+All three agents showed zero recorded errors
+in the observed monitoring period.
+
+### Technologies Used
+
+- Microsoft Foundry
+- Azure Application Insights
+- Azure Monitor
+- Log Analytics
+- OpenTelemetry
+- GPT-5-mini
+
+### Next Step
+
+Challenge 3 - Evaluate AI Agents
