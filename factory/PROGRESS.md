@@ -180,3 +180,61 @@ Updated the system prompt to conditionally call tools
 only when necessary information is missing.
 
 Challenge 3 successfully completed.
+
+## Challenge 4 - Production Workflow Completed
+
+- [x] Executed the Python multi-agent workflow
+- [x] Reused persistent Microsoft Foundry agents
+- [x] Orchestrated anomaly detection and fault diagnosis
+- [x] Generated a consolidated factory health report
+- [x] Created a visual workflow in Microsoft Foundry
+- [x] Connected both agents in a sequential workflow
+- [x] Successfully tested the workflow in Playground
+
+### Workflow Architecture
+
+Start
+  -> Anomaly Detection Agent
+  -> Fault Diagnosis Agent
+  -> End
+
+### Technical Concepts Learned
+
+- Multi-agent orchestration
+- Sequential agent workflows
+- Persistent hosted agents
+- Visual workflow design
+- SDK-based orchestration
+- Agent reusability and versioning
+- Production deployment patterns
+- End-to-end agent testing
+
+### Technologies Used
+
+- Microsoft Foundry
+- Azure AI Projects SDK
+- GPT-5-mini
+- Python
+- Application Insights
+- OpenTelemetry
+- GitHub
+- Azure Cloud Shell
+
+## Hackathon Completion
+
+- [x] Challenge 0 - Setup
+- [x] Challenge 1 - Build AI Agents
+- [x] Challenge 2 - Monitor AI Agents
+- [x] Challenge 3 - Evaluate AI Agents
+- [x] Challenge 4 - Production Workflow
+
+All five challenges completed.
+
+Evaluation results:
+- Coherence: 100%
+- Fluency: 100%
+
+Successfully built, monitored, evaluated, and
+orchestrated a multi-agent AI system for factory
+predictive maintenance using Microsoft Foundry.
+
