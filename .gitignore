@@ -33,3 +33,5 @@ site/
 
 # Workshop solutions
 challenge-*/sdk-track/solutions/
+factory/.env
+factory/.env
