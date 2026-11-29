@@ -29,3 +29,34 @@
 ## Next Step
 
 Challenge 1 - Build AI Agents
+
+## Challenge 1 - Build AI Agents Completed
+
+- [x] Created Anomaly Detection Agent
+- [x] Created Fault Diagnosis Agent
+- [x] Tested agents using factory sensor data
+- [x] Executed the check_thresholds function tool
+- [x] Verified agent responses and recommendations
+
+### Technical Implementation
+
+- Model: GPT-5-mini
+- SDK: Azure AI Projects SDK
+- Tool: check_thresholds()
+- Data source: sensor_data.json
+- Authentication: DefaultAzureCredential
+- Environment: Azure Cloud Shell
+
+### Concepts Learned
+
+- Differences between LLMs and AI agents
+- System prompts and prompt engineering
+- Function calling and tool definitions
+- Agentic tool-calling loops
+- Data grounding
+- Sequential multi-agent orchestration
+- Vector databases and RAG concepts
+
+### Next Step
+
+Challenge 2 - Monitor AI Agents
