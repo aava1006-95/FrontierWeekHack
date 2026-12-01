@@ -15,7 +15,8 @@ from api.schemas.curiosity import (
     QuestionOption,
     ResearchRequest,
 )
-
+from api.agents.mentor import generate_mentor_brief
+from api.schemas.mentor import TeacherGuidance
 
 DEMO_PASSAGE = (
     "Plastic waste can travel through rivers "
@@ -335,6 +336,148 @@ def run_adaptive_learning(
         ),
     }
 
+def ask_question_sharing(selected_question):
+
+    print("\nWould you like to share your question")
+    print("with your teacher?")
+
+    print("\n" + selected_question.question)
+
+    print("\n1. Share my question")
+    print("2. Not now")
+
+    while True:
+
+        choice = input(
+            "\nChoose an option: "
+        ).strip()
+
+        if choice == "1":
+            return True
+
+        if choice == "2":
+            return False
+
+        print("Please choose 1 or 2.")
+
+
+def run_teacher_review(investigation):
+
+    print("\n" + "=" * 50)
+    print("TEACHER REVIEW - DEMO MODE")
+    print("=" * 50)
+
+    print("\n[AGENT] Mentor started")
+
+    brief = generate_mentor_brief(
+        investigation
+    )
+
+    print("[AGENT] Mentor completed")
+
+    print("\nInvestigation summary:")
+    print(brief.investigation_summary)
+
+    print("\nObserved strengths:")
+
+    for signal in brief.strengths:
+        print(f"- {signal.summary}")
+
+    print("\nSupport opportunities:")
+
+    for signal in brief.support_opportunities:
+        print(f"- {signal.summary}")
+
+    print("\nRecommended strategy:")
+    print(brief.recommendation.strategy)
+
+    print("\nSuggested next activity:")
+    print(
+        brief.recommendation.suggested_activity
+    )
+
+    print("\nReason for recommendation:")
+    print(brief.recommendation.rationale)
+
+    print("\nInterpretation limitations:")
+
+    for limitation in brief.limitations:
+        print(f"- {limitation}")
+
+    print("\nSuggested teacher guidance:")
+    print(brief.suggested_guidance)
+
+    print("\n1. Approve guidance")
+    print("2. Edit guidance")
+    print("3. Do not approve")
+
+    approved_guidance = None
+
+    while True:
+
+        choice = input(
+            "\nTeacher decision: "
+        ).strip()
+
+        if choice == "1":
+
+            approved_guidance = TeacherGuidance(
+                investigation_id=(
+                    investigation["investigation_id"]
+                ),
+                version=1,
+                guidance=brief.suggested_guidance,
+                approved=True,
+            )
+
+            break
+
+        elif choice == "2":
+
+            edited = input(
+                "\nEnter your guidance: "
+            ).strip()
+
+            if not 5 <= len(edited) <= 500:
+                print(
+                    "Please enter 5-500 characters."
+                )
+                continue
+
+            approved_guidance = TeacherGuidance(
+                investigation_id=(
+                    investigation["investigation_id"]
+                ),
+                version=1,
+                guidance=edited,
+                approved=True,
+            )
+
+            break
+
+        elif choice == "3":
+            break
+
+        else:
+            print("Please choose 1, 2 or 3.")
+
+    if approved_guidance:
+
+        print("\n[TEACHER] Guidance approved")
+
+    else:
+
+        print("\n[TEACHER] No guidance approved")
+
+    return {
+        "mentor_brief": brief.model_dump(),
+        "teacher_guidance": (
+            approved_guidance.model_dump()
+            if approved_guidance
+            else None
+        ),
+    }
+
 def run_investigation():
 
     print("\n" + "=" * 50)
@@ -417,6 +560,36 @@ def run_investigation():
         "next_action": learning_state["next_action"],
         "stop_reason": learning_state["stop_reason"],
     }
+
+    shared_question = ask_question_sharing(
+        selected_question
+    )
+
+    investigation["question_shared"] = shared_question
+
+    if shared_question:
+        print("\n[CHECKPOINT] Question sharing approved")
+    else:
+        print("\n[CHECKPOINT] Question not shared")
+
+    # Simulated transition to an authorized teacher.
+    # Production access must use role-based authorization.
+
+    print(
+        "\nEntering simulated teacher review."
+    )
+
+    teacher_state = run_teacher_review(
+        investigation
+    )
+
+    investigation["mentor_brief"] = (
+        teacher_state["mentor_brief"]
+    )
+
+    investigation["teacher_guidance"] = (
+        teacher_state["teacher_guidance"]
+    )
 
 
     print("\n--- Investigation State ---\n")
