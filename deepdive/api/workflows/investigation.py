@@ -210,6 +210,131 @@ def run_learning_activity(activity):
 
     return result
 
+def run_adaptive_learning(
+    investigation_id,
+    selected_question,
+    prediction,
+    evidence,
+):
+
+    observations = []
+    previous_prompts = []
+
+    target_skill = "evidence_organization"
+    support_mode = "standard"
+    support_focus = (
+        "Help the student understand one important "
+        "discovery from their research."
+    )
+
+    max_activities = 2
+
+    for activity_number in range(max_activities):
+
+        print(
+            f"\n[AGENT] Sensemaking activity "
+            f"{activity_number + 1} started"
+        )
+
+        activity = generate_activity(
+            investigation_id=investigation_id,
+            passage=DEMO_PASSAGE,
+            passage_id=selected_question.passage_id,
+            question=selected_question.question,
+            prediction=prediction,
+            evidence=evidence,
+            target_skill=target_skill,
+            previous_observations=observations,
+            support_mode=support_mode,
+            previous_prompts=previous_prompts,
+            support_focus=support_focus,
+        )
+
+        result = run_learning_activity(activity)
+
+        observations.append(result.observation)
+        previous_prompts.append(activity.prompt)
+
+        if activity_number == max_activities - 1:
+            break
+
+        if result.next_action == "scaffold_vocab":
+
+            print("\nLet's explore a helpful word.")
+
+            target_skill = "vocabulary"
+            support_mode = "targeted"
+            support_focus = (
+                "Explain an important unfamiliar word "
+                "using context and a simple example."
+            )
+
+        elif result.next_action == "scaffold_sentence":
+
+            print("\nLet's look at that idea another way.")
+
+            target_skill = "sentence_comprehension"
+            support_mode = "targeted"
+            support_focus = (
+                "Use a shorter sentence to explain "
+                "one relationship in the research."
+            )
+
+        elif result.next_action == "retry_activity":
+
+            print("\nLet's explore another clue.")
+
+            target_skill = activity.skill
+            support_mode = "targeted"
+            support_focus = (
+                "Provide a simpler question about "
+                "the research. Focus on one idea "
+                "and use short answer options."
+            )
+
+        elif result.next_action == "verify_claim":
+
+            print("\nReady for another discovery?")
+
+            target_skill = "inferential_comprehension"
+            support_mode = "standard"
+            support_focus = (
+                "Ask a new reasoning question based "
+                "on the available research. Help the "
+                "student distinguish supported findings "
+                "from unsupported conclusions."
+            )
+
+        else:
+            break
+
+    print("\n" + "=" * 50)
+    print("YOUR DISCOVERY JOURNEY")
+    print("=" * 50)
+
+    print(
+        "\nYou explored a question, made a prediction, "
+        "read new information and checked your understanding."
+    )
+
+    print(
+        f"\n[SESSION] Completed "
+        f"{len(observations)} learning activities"
+    )
+
+    return {
+        "observations": [
+            observation.model_dump()
+            for observation in observations
+        ],
+        "next_action": result.next_action,
+        "stop_reason": (
+            "activity_limit"
+            if len(observations) == max_activities
+            else "route_not_handled"
+        ),
+    }
+
 def run_investigation():
 
     print("\n" + "=" * 50)
@@ -273,37 +398,26 @@ def run_investigation():
         f"investigation_{uuid4().hex[:12]}"
     )
 
+    
     print("\n[HANDOFF] Research -> Sensemaking")
 
-    print("[AGENT] Sensemaking started")
-
-    activity = generate_activity(
+    learning_state = run_adaptive_learning(
         investigation_id=investigation_id,
-        passage=DEMO_PASSAGE,
-        passage_id=selected_question.passage_id,
-        question=selected_question.question,
+        selected_question=selected_question,
         prediction=prediction,
         evidence=evidence,
-        target_skill="evidence_organization",
     )
-
-    print("[AGENT] Sensemaking completed")
-
-    learning_result = run_learning_activity(
-        activity
-    )
-
 
     investigation = {
         "investigation_id": investigation_id,
         "question": selected_question.model_dump(),
         "prediction": prediction,
         "evidence": evidence.model_dump(),
-        "observation": (
-            learning_result.observation.model_dump()
-        ),
-        "next_action": learning_result.next_action,
+        "observations": learning_state["observations"],
+        "next_action": learning_state["next_action"],
+        "stop_reason": learning_state["stop_reason"],
     }
+
 
     print("\n--- Investigation State ---\n")
 

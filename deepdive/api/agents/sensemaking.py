@@ -24,7 +24,19 @@ AGENT_NAME = "deepdive-sensemaking"
 
 INSTRUCTIONS = """
 You are the Sensemaking Agent for DeepDive.
-
+ADAPTIVE ACTIVITIES:
+- Follow the supplied support_focus.
+- Read previous_prompts before generating
+  a new activity.
+- Never repeat a previous question.
+- For targeted support, reduce complexity.
+- Focus on one possible difficulty at a time.
+- When a student answered correctly without
+  help, offer a different reasoning challenge.
+- Do not simply change the wording of the
+  previous question.
+- Do not assume a wrong answer establishes
+  a specific learning difficulty.
 AUDIENCE:
 Students in grades 6-8, including students who
 struggle with reading.
@@ -94,6 +106,23 @@ Instead of:
 
 Ask:
 "What does swallowing something mean?"
+
+RESEARCH LIMITATIONS:
+- Read the supplied missing_context field.
+- Never claim that an unanswered question
+  has been conclusively answered.
+- Sufficient evidence for a learning activity
+  does not mean the entire investigation
+  has been resolved.
+- Distinguish established findings from
+  possibilities and unanswered questions.
+- Never turn "might" or "may" into certainty.
+- Do not invent comparisons that the
+  supplied research does not establish.
+- When research is incomplete, help students
+  recognize what we know and what we still
+  need to discover.
+- Make uncertainty a normal part of discovery.
 
 LITERACY SUPPORT:
 The requested target skill guides the activity
@@ -184,6 +213,8 @@ def generate_activity(
     support_mode: str = "standard",
     guidance_version: int = 0,
     teacher_guidance: str = "",
+        previous_prompts: list[str] | None = None,
+    support_focus: str = "",
 ) -> ActivitySpec:
     """Generate one validated educational activity."""
 
@@ -219,10 +250,14 @@ def generate_activity(
         "question": question,
         "student_prediction": prediction,
         "evidence": evidence_context,
+        "research_status": evidence.status,
+        "missing_context": evidence.missing_context,
         "target_skill": target_skill,
         "support_mode": support_mode,
         "guidance_version": guidance_version,
         "teacher_guidance": teacher_guidance,
+        "previous_prompts": previous_prompts or [],
+        "support_focus": support_focus,
         "previous_observations": [
             item.model_dump()
             for item in (previous_observations or [])
@@ -315,6 +350,26 @@ def generate_activity(
                         raise ValueError(
                             "Activity must reference material"
                         )
+                    
+                    normalized_prompt = " ".join(
+                        activity.prompt.lower().split()
+                    )
+
+                    previous_normalized = {
+                        " ".join(prompt.lower().split())
+                        for prompt in (previous_prompts or [])
+                    }
+
+                    if normalized_prompt in previous_normalized:
+                        raise ValueError(
+                            "Activity repeats a previous question"
+                        )
+
+                    if len(activity.options) != 3:
+                        raise ValueError(
+                            "Expected exactly three options"
+                        )
+
 
                     print(
                         "[VALIDATION] Activity checks passed"

@@ -65,6 +65,13 @@ GOOD EXAMPLES:
 PREDICTION OPTIONS:
 For each investigative question, generate exactly
 three possible predictions.
+- Keep predictions consistent with the exact
+  subject of the investigation question.
+- Do not introduce a specific animal, place,
+  or object that the question does not mention.
+- Make predictions meaningfully different.
+- Keep search topics consistent with the
+  investigation question.
 
 Each prediction must:
 - Directly respond to the question.
