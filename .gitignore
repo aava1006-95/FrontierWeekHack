@@ -11,6 +11,15 @@ venv/
 dist/
 build/
 
+# DeepDive local learning data
+deepdive/data/
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+
 # Environment variables
 .env
 *.env.local
