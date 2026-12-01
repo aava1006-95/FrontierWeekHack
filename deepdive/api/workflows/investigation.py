@@ -281,6 +281,7 @@ def run_adaptive_learning(
             f"{activity_number + 1} started"
         )
 
+        
         activity = generate_activity(
             investigation_id=investigation_id,
             passage=DEMO_PASSAGE,
@@ -292,15 +293,16 @@ def run_adaptive_learning(
             previous_observations=observations,
             support_mode=support_mode,
             previous_prompts=previous_prompts,
-            support_focus= (
+            support_focus=(
                 support_focus
                 + "\n\nEarlier learning history:\n"
                 + build_history_context(
                     learning_memory,
                     target_skill,
-            )
-            )
-        ),
+                )
+            ),
+        )
+
 
         
         result, submission = run_learning_activity(
