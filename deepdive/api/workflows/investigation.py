@@ -1,5 +1,12 @@
 
 import json
+from uuid import uuid4
+
+from api.agents.sensemaking import generate_activity
+
+from api.schemas.sensemaking import ActivitySubmission
+
+from api.tools.assessment import evaluate_activity
 
 from api.agents.curiosity import generate_questions
 from api.agents.research import research
@@ -115,6 +122,75 @@ def display_evidence(pack):
             print(f"- {item}")
 
 
+def run_learning_activity(activity):
+
+    print("\n" + "=" * 50)
+    print("MAKE SENSE OF YOUR EVIDENCE")
+    print("=" * 50)
+
+    print("\nSkill:", activity.skill)
+    print("\n" + activity.prompt)
+
+    hint_used = False
+
+    while True:
+
+        for index, option in enumerate(
+            activity.options, start=1
+        ):
+            print(f"{index}. {option.text}")
+
+        if activity.hint and not hint_used:
+            print("H. Show a hint")
+
+        choice = input("\nYour answer: ").strip()
+
+        if (
+            choice.lower() == "h"
+            and activity.hint
+            and not hint_used
+        ):
+            print("\nHint:", activity.hint)
+            hint_used = True
+            continue
+
+        if choice.isdigit():
+
+            index = int(choice) - 1
+
+            if 0 <= index < len(activity.options):
+
+                selected = activity.options[index]
+                break
+
+        print("Please select a valid option.")
+
+    submission = ActivitySubmission(
+        activity_id=activity.id,
+        selected_option_id=selected.id,
+    )
+
+    result = evaluate_activity(
+        activity,
+        submission,
+        hint_used=hint_used,
+        first_attempt=True,
+    )
+
+    print("\nFeedback:")
+    print(result.feedback)
+
+    print("\n[OBSERVATION]")
+    print(
+        result.observation.model_dump_json(indent=2)
+    )
+
+    print(
+        f"\n[ROUTE] {result.next_action}"
+    )
+
+    return result
+
 def run_investigation():
 
     print("\n" + "=" * 50)
@@ -168,10 +244,44 @@ def run_investigation():
 
     display_evidence(evidence)
 
+    if evidence.status != "sufficient":
+        print("\nMore evidence is needed.")
+        return
+
+    investigation_id = (
+        f"investigation_{uuid4().hex[:12]}"
+    )
+
+    print("\n[HANDOFF] Research -> Sensemaking")
+
+    print("[AGENT] Sensemaking started")
+
+    activity = generate_activity(
+        investigation_id=investigation_id,
+        passage=DEMO_PASSAGE,
+        passage_id=selected_question.passage_id,
+        question=selected_question.question,
+        prediction=prediction,
+        evidence=evidence,
+        target_skill="evidence_organization",
+    )
+
+    print("[AGENT] Sensemaking completed")
+
+    learning_result = run_learning_activity(
+        activity
+    )
+
+
     investigation = {
+        "investigation_id": investigation_id,
         "question": selected_question.model_dump(),
         "prediction": prediction,
         "evidence": evidence.model_dump(),
+        "observation": (
+            learning_result.observation.model_dump()
+        ),
+        "next_action": learning_result.next_action,
     }
 
     print("\n--- Investigation State ---\n")
