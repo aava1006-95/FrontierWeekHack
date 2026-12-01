@@ -1,6 +1,8 @@
 
 import argparse
 import json
+import re
+
 
 from azure.ai.projects.models import (
     FunctionTool,
@@ -24,8 +26,10 @@ from api.tools.web_retrieval import (
 
 AGENT_NAME = "deepdive-research"
 
-MAX_TOOL_ROUNDS = 5
-MAX_SOURCE_FETCHES = 3
+MAX_TOOL_ROUNDS = 4
+MAX_SOURCE_FETCHES = 2
+MAX_PASSAGES_PER_SOURCE = 5
+MAX_PASSAGE_CHARS = 700
 
 
 INSTRUCTIONS = """
@@ -195,6 +199,58 @@ def validate_evidence(
 
     return EvidencePack.model_validate(result)
 
+def select_relevant_passages(
+    source: dict,
+    query: str,
+) -> dict:
+    """Return a compact, relevant subset of source text."""
+
+    if source["status"] != "success":
+        return source
+
+    stop_words = {
+        "the", "a", "an", "is", "are",
+        "what", "which", "how", "why",
+        "of", "to", "in", "into", "and",
+        "that", "for", "from", "with",
+        "does", "do", "can",
+    }
+
+    keywords = set(
+        re.findall(r"\b[a-z]+\b", query.lower())
+    ) - stop_words
+
+    def relevance(passage):
+        words = set(
+            re.findall(
+                r"\b[a-z]+\b",
+                passage["text"].lower(),
+            )
+        )
+
+        return len(keywords & words)
+
+    ranked = sorted(
+        source["passages"],
+        key=relevance,
+        reverse=True,
+    )
+
+    selected = []
+
+    for passage in ranked[:MAX_PASSAGES_PER_SOURCE]:
+        selected.append({
+            "passage_id": passage["passage_id"],
+            "text": passage["text"][:MAX_PASSAGE_CHARS],
+        })
+
+    compact = {
+        **source,
+        "passages": selected,
+    }
+
+    return compact
+
 
 def research(
     request: ResearchRequest,
@@ -288,16 +344,17 @@ def research(
                                 else:
                                     fetch_count += 1
 
-                                    result = (
-                                        retrieve_approved_source(
-                                            source_id
-                                        )
+                                    result = retrieve_approved_source(source_id)
+                                    result = select_relevant_passages(
+                                        result,
+                                        request.sanitized_query
+                                        + " "
+                                        + request.needed_context,
                                     )
-
-                                    retrieved[source_id] = (
-                                        result
-                                    )
-
+                                    retrieved[source_id] = result
+                                    print(
+                                        f"[CONTEXT] Returning "
+                                        f"{len(result['passages'])} passages")
                                 print(
                                     f"[SOURCE] {source_id}"
                                     f" | {result['status']}"
