@@ -427,6 +427,43 @@ class LearningStore:
             ),
         }
 
+    
+    def save_checkpoint(
+        self,
+        *,
+        investigation_id,
+        state,
+        question_shared=False,
+    ):
+        """
+        Persist investigation progress without
+        closing the investigation.
+        """
+
+        state_json = serialize(state)
+
+        with database_connection(self.db_path) as db:
+
+            cursor = db.execute(
+                """
+                UPDATE investigations
+                SET state_json = ?,
+                    question_shared = ?
+                WHERE investigation_id = ?
+                    AND status = 'started'
+                """,
+                (
+                    state_json,
+                    int(question_shared),
+                    investigation_id,
+                ),
+            )
+
+            if cursor.rowcount != 1:
+                raise ValueError(
+                    "Investigation missing or already closed"
+                )
+
     def complete_investigation(
         self,
         *,

@@ -173,6 +173,61 @@ def generate_mentor_brief(
 
     evidence = investigation["evidence"]
 
+
+    activity_context = []
+
+    for event in investigation.get(
+        "learning_events", []
+    ):
+
+        activity = event["activity"]
+        submission = event["submission"]
+        observation = event["assessment"]["observation"]
+
+        selected_text = next(
+            (
+                option["text"]
+                for option in activity["options"]
+                if option["id"]
+                == submission["selected_option_id"]
+            ),
+            None,
+        )
+
+        expected_text = next(
+            (
+                option["text"]
+                for option in activity["options"]
+                if option["id"]
+                == activity["answer_key"]
+            ),
+            None,
+        )
+
+        activity_context.append({
+            "activity_id": activity["id"],
+            "response_format": "multiple_choice",
+            "prompt": activity["prompt"],
+            "selected_response": selected_text,
+            "expected_response": expected_text,
+            "learning_support": activity[
+                "learning_support"
+            ],
+            "support_mode": activity["support_mode"],
+            "hint_used": observation["hint_used"],
+            "hint_shown": (
+                activity["hint"]
+                if observation["hint_used"]
+                else None
+            ),
+            "first_attempt": observation[
+                "first_attempt"
+            ],
+            "guidance_version": activity[
+                "guidance_version"
+            ],
+        })
+
     payload = {
         "investigation_id": investigation_id,
         "question": investigation["question"]["question"],
@@ -192,6 +247,34 @@ def generate_mentor_brief(
         ],
         "stop_reason": investigation["stop_reason"],
         "next_action": investigation["next_action"],
+
+        "activity_context": activity_context,
+
+        "previous_learning_history": (
+            investigation.get(
+                "learning_memory_before", {}
+            )
+        ),
+
+        "updated_learning_history": (
+            investigation.get(
+                "learning_memory_after", {}
+            )
+        ),
+
+        "interpretation_constraints": [
+            "Describe the actual selected response.",
+            "Multiple-choice selection does not "
+            "establish that a student independently "
+            "generated or organized evidence.",
+            "Supported practice does not establish "
+            "independent comprehension or mastery.",
+            "Do not diagnose learning difficulties.",
+            "Do not invent unobserved behavior.",
+            "Do not expose internal identifiers "
+            "in teacher-facing prose.",
+        ],
+
         "output_schema": MentorBrief.model_json_schema(),
     }
 

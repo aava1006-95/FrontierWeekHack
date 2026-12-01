@@ -18,6 +18,15 @@ from api.schemas.curiosity import (
 from api.agents.mentor import generate_mentor_brief
 from api.schemas.mentor import TeacherGuidance
 
+from api.storage.learning_store import (
+    LearningStore,
+    DEMO_STUDENT_ID,
+)
+
+from api.storage.learning_memory import (
+    summarize_learning_profile,
+    build_history_context,
+)
 DEMO_PASSAGE = (
     "Plastic waste can travel through rivers "
     "into oceans. Marine animals sometimes "
@@ -143,7 +152,7 @@ def display_evidence(pack):
             print(f"- {item}")
 
 
-def run_learning_activity(activity):
+def run_learning_activity(activity, store):
 
     print("\n" + "=" * 50)
     print("WHAT DID YOU DISCOVER?")
@@ -151,7 +160,7 @@ def run_learning_activity(activity):
 
     if activity.learning_support:
         print("\nLET'S EXPLORE A CLUE\n")
-    print(activity.learning_support)
+        print(activity.learning_support)
 
     print("\n" + activity.prompt)
 
@@ -201,6 +210,25 @@ def run_learning_activity(activity):
         first_attempt=True,
     )
 
+    event_id = (
+        f"{activity.investigation_id}:"
+        f"{activity.id}:response_1"
+    )
+
+    recorded = store.record_activity(
+        event_id=event_id,
+        activity=activity,
+        submission=submission,
+        hint_used=hint_used,
+        first_attempt=True,
+    )
+
+    if recorded:
+        print("\n[MEMORY] Learning event saved")
+    else:
+        print("\n[MEMORY] Learning event already saved")
+
+
     print("\nFeedback:")
     print(result.feedback)
 
@@ -213,17 +241,21 @@ def run_learning_activity(activity):
         f"\n[ROUTE] {result.next_action}"
     )
 
-    return result
+    return result, submission
 
 def run_adaptive_learning(
     investigation_id,
     selected_question,
     prediction,
     evidence,
+    store,
+    learning_memory,
+    investigation,
 ):
 
     observations = []
     previous_prompts = []
+    learning_events = []
 
     target_skill = "evidence_organization"
     support_mode = "standard"
@@ -260,13 +292,53 @@ def run_adaptive_learning(
             previous_observations=observations,
             support_mode=support_mode,
             previous_prompts=previous_prompts,
-            support_focus=support_focus,
-        )
+            support_focus= (
+                support_focus
+                + "\n\nEarlier learning history:\n"
+                + build_history_context(
+                    learning_memory,
+                    target_skill,
+            )
+            )
+        ),
 
-        result = run_learning_activity(activity)
+        
+        result, submission = run_learning_activity(
+            activity,
+            store,
+        )
 
         observations.append(result.observation)
         previous_prompts.append(activity.prompt)
+
+        learning_events.append({
+            "activity": activity.model_dump(
+                mode="json"
+            ),
+            "submission": submission.model_dump(
+                mode="json"
+            ),
+            "assessment": result.model_dump(
+                mode="json"
+            ),
+        })
+
+        investigation["observations"] = [
+            observation.model_dump(mode="json")
+            for observation in observations
+        ]
+
+        investigation["learning_events"] = learning_events
+
+        investigation["next_action"] = (
+            result.next_action
+        )
+
+        store.save_checkpoint(
+            investigation_id=investigation_id,
+            state=investigation,
+        )
+
 
         if activity_number == max_activities - 1:
             break
@@ -490,17 +562,44 @@ def run_teacher_review(investigation):
         ),
     }
 
+
 def run_investigation():
+
+    store = LearningStore()
+    store.ensure_demo_identities()
+
+    student_id = DEMO_STUDENT_ID
+
+    profile_before = store.get_learning_profile(
+        student_id
+    )
+
+    learning_memory = summarize_learning_profile(
+        profile_before
+    )
 
     print("\n" + "=" * 50)
     print("DeepDive - Discover Something New")
     print("=" * 50)
 
+    print(
+        f"\nWelcome, "
+        f"{profile_before['display_name']}!"
+    )
+
+    previous_count = sum(
+        dimension["total_observations"]
+        for dimension in
+        profile_before["dimensions"].values()
+    )
+
+    print(
+        f"\n[MEMORY] Loaded "
+        f"{previous_count} previous learning events"
+    )
+
     print("\nYour reading:")
     print(DEMO_PASSAGE)
-
-    print("\nLearning objective:")
-    print(DEMO_OBJECTIVE)
 
     print("\n[AGENT] Curiosity started")
 
@@ -524,120 +623,247 @@ def run_investigation():
         selected_question
     )
 
-    print("\n[CHECKPOINT] Prediction recorded")
-
-    research_request = create_research_request(
-        selected_question,
-        DEMO_OBJECTIVE,
-    )
-
-    print("\n[HANDOFF] Curiosity -> Research")
-
-    print(
-        research_request.model_dump_json(indent=2)
-    )
-
-    print("\n[AGENT] Research started")
-
-    evidence = research(research_request)
-
-    print("[AGENT] Research completed")
-
-    display_evidence(evidence)
-
-    
-    if evidence.status == "blocked":
-        print(
-            "\nWe couldn't access the information "
-            "needed for this investigation."
-        )
-        return
-
-    if not evidence.cards:
-        print(
-            "\nWe haven't found reliable information "
-            "for this question yet."
-        )
-        print(
-            "Try exploring a different question."
-        )
-        return
-
-    if evidence.status == "insufficient":
-        print(
-            "\nWe've made some interesting discoveries, "
-            "but we haven't answered everything yet."
-        )
-
-        print(
-            "Let's explore what we know so far."
-        )
-
-        print(
-            "[ROUTE] Continue with partial evidence"
-        )
-
-
     investigation_id = (
         f"investigation_{uuid4().hex[:12]}"
     )
 
-    
-    print("\n[HANDOFF] Research -> Sensemaking")
-
-    learning_state = run_adaptive_learning(
+    store.start_investigation(
         investigation_id=investigation_id,
-        selected_question=selected_question,
+        student_id=student_id,
+        question=selected_question.question,
         prediction=prediction,
-        evidence=evidence,
+        passage=DEMO_PASSAGE,
     )
 
     investigation = {
         "investigation_id": investigation_id,
-        "question": selected_question.model_dump(),
+        "question": selected_question.model_dump(
+            mode="json"
+        ),
         "prediction": prediction,
-        "evidence": evidence.model_dump(),
-        "observations": learning_state["observations"],
-        "next_action": learning_state["next_action"],
-        "stop_reason": learning_state["stop_reason"],
+        "evidence": None,
+        "observations": [],
+        "learning_events": [],
+        "question_shared": False,
+        "learning_memory_before": learning_memory,
+        "next_action": None,
+        "stop_reason": None,
     }
 
-    shared_question = ask_question_sharing(
-        selected_question
+    store.save_checkpoint(
+        investigation_id=investigation_id,
+        state=investigation,
     )
 
-    investigation["question_shared"] = shared_question
+    print("\n[MEMORY] Investigation created")
 
-    if shared_question:
-        print("\n[CHECKPOINT] Question sharing approved")
-    else:
-        print("\n[CHECKPOINT] Question not shared")
+    try:
 
-    # Simulated transition to an authorized teacher.
-    # Production access must use role-based authorization.
+        research_request = create_research_request(
+            selected_question,
+            DEMO_OBJECTIVE,
+        )
 
-    print(
-        "\nEntering simulated teacher review."
-    )
+        print("\n[HANDOFF] Curiosity -> Research")
+        print("\n[AGENT] Research started")
 
-    teacher_state = run_teacher_review(
-        investigation
-    )
+        evidence = research(research_request)
 
-    investigation["mentor_brief"] = (
-        teacher_state["mentor_brief"]
-    )
+        print("[AGENT] Research completed")
 
-    investigation["teacher_guidance"] = (
-        teacher_state["teacher_guidance"]
-    )
+        investigation["evidence"] = (
+            evidence.model_dump(mode="json")
+        )
+
+        store.save_checkpoint(
+            investigation_id=investigation_id,
+            state=investigation,
+        )
+
+        display_evidence(evidence)
+
+        if evidence.status == "blocked":
+
+            investigation["stop_reason"] = (
+                "research_blocked"
+            )
+
+            store.complete_investigation(
+                investigation_id=investigation_id,
+                state=investigation,
+                status="blocked",
+            )
+
+            print(
+                "\nWe couldn't access the "
+                "information needed for this "
+                "investigation."
+            )
+
+            return investigation
+
+        if not evidence.cards:
+
+            investigation["stop_reason"] = (
+                "no_reliable_evidence"
+            )
+
+            store.complete_investigation(
+                investigation_id=investigation_id,
+                state=investigation,
+                status="incomplete",
+            )
+
+            print(
+                "\nWe haven't found reliable "
+                "information for this question yet."
+            )
+
+            return investigation
+
+        if evidence.status == "insufficient":
+
+            print(
+                "\nWe've made some discoveries, "
+                "but haven't answered everything yet."
+            )
+
+            print(
+                "[ROUTE] Continue with partial evidence"
+            )
+
+        print(
+            "\n[HANDOFF] Research -> Sensemaking"
+        )
+
+        learning_state = run_adaptive_learning(
+            investigation_id=investigation_id,
+            selected_question=selected_question,
+            prediction=prediction,
+            evidence=evidence,
+            store=store,
+            learning_memory=learning_memory,
+            investigation=investigation,
+        )
+
+        investigation.update(learning_state)
+
+        profile_after = store.get_learning_profile(
+            student_id
+        )
+
+        investigation["learning_memory_after"] = (
+            summarize_learning_profile(profile_after)
+        )
+
+        shared_question = ask_question_sharing(
+            selected_question
+        )
+
+        investigation["question_shared"] = (
+            shared_question
+        )
+
+        store.save_checkpoint(
+            investigation_id=investigation_id,
+            state=investigation,
+            question_shared=shared_question,
+        )
+
+        if shared_question:
+            print(
+                "\n[CHECKPOINT] Question sharing approved"
+            )
+        else:
+            print(
+                "\n[CHECKPOINT] Question not shared"
+            )
+
+        # Synthetic teacher demonstration only.
+        # Production authorization is not implemented.
+
+        print(
+            "\nEntering simulated teacher review."
+        )
+
+        teacher_state = run_teacher_review(
+            investigation
+        )
+
+        investigation["mentor_brief"] = (
+            teacher_state["mentor_brief"]
+        )
+
+        # Legacy review output is retained for history,
+        # but it is not active instructional guidance.
+
+        investigation["demo_teacher_review"] = (
+            teacher_state["teacher_guidance"]
+        )
+
+        investigation["teacher_guidance"] = None
+
+        store.complete_investigation(
+            investigation_id=investigation_id,
+            state=investigation,
+            question_shared=shared_question,
+        )
+
+        print("\n[MEMORY] Investigation saved")
+
+        print("\n--- Student Learning Profile ---\n")
+
+        print(json.dumps(
+            profile_after,
+            indent=2,
+        ))
+
+        return investigation
+
+    except (KeyboardInterrupt, EOFError):
+
+        investigation["stop_reason"] = (
+            "session_interrupted"
+        )
+
+        store.complete_investigation(
+            investigation_id=investigation_id,
+            state=investigation,
+            question_shared=investigation[
+                "question_shared"
+            ],
+            status="incomplete",
+        )
+
+        print(
+            "\n[MEMORY] Partial investigation saved"
+        )
+
+        raise
+
+    except Exception:
+
+        investigation["stop_reason"] = (
+            "workflow_error"
+        )
+
+        store.complete_investigation(
+            investigation_id=investigation_id,
+            state=investigation,
+            question_shared=investigation[
+                "question_shared"
+            ],
+            status="incomplete",
+        )
+
+        print(
+            "\n[MEMORY] Partial investigation saved"
+        )
+
+        raise
 
 
-    print("\n--- Investigation State ---\n")
-
-    print(json.dumps(investigation, indent=2))
-
-    return investigation
+    
 
 
 if __name__ == "__main__":
