@@ -23,6 +23,10 @@ class QuestionOption(BaseModel):
         min_length=1,
         max_length=3,
     )
+    prediction_options: list[str] = Field(
+        min_length=3,
+        max_length=3,
+    )
 
 
 class CuriosityOutput(BaseModel):

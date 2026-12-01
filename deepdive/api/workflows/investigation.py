@@ -75,17 +75,37 @@ def select_question(questions):
         print("Please choose a valid question.")
 
 
-def collect_prediction() -> str:
-    """Collect a prediction before revealing evidence."""
 
-    print("\nBefore we investigate:")
+def collect_prediction(question: QuestionOption) -> str:
+    """Let the student choose a prediction."""
 
-    prediction = input(
-        "What do you think the answer might be?\n"
-        "You can also enter 'not sure': "
-    ).strip()
+    print("\nWhat's your best guess?")
+    print("It's okay if you're not sure yet!\n")
 
-    return prediction or "not sure"
+    predictions = [
+        *question.prediction_options,
+        "I'm not sure yet",
+    ]
+
+    for index, prediction in enumerate(
+        predictions, start=1
+    ):
+        print(f"{index}. {prediction}")
+
+    while True:
+
+        choice = input(
+            "\nChoose your best guess: "
+        ).strip()
+
+        if choice.isdigit():
+
+            index = int(choice) - 1
+
+            if 0 <= index < len(predictions):
+                return predictions[index]
+
+        print("Please choose one of the options.")
 
 
 def display_evidence(pack):
@@ -96,7 +116,7 @@ def display_evidence(pack):
     }
 
     print("\n" + "=" * 50)
-    print("YOUR RESEARCH EVIDENCE")
+    print("LOOK WHAT WE DISCOVERED!")
     print("=" * 50)
 
     print(f"\nResearch status: {pack.status}")
@@ -107,7 +127,7 @@ def display_evidence(pack):
 
         source = sources[card.source_id]
 
-        print(f"\nEvidence {index}")
+        print(f"\nDiscovery {index}")
         print(card.accessible_claim)
 
         print(f"\nSource: {source.publisher}")
@@ -125,10 +145,9 @@ def display_evidence(pack):
 def run_learning_activity(activity):
 
     print("\n" + "=" * 50)
-    print("MAKE SENSE OF YOUR EVIDENCE")
+    print("WHAT DID YOU DISCOVER?")
     print("=" * 50)
 
-    print("\nSkill:", activity.skill)
     print("\n" + activity.prompt)
 
     hint_used = False
@@ -221,7 +240,9 @@ def run_investigation():
     print("\nYour selected question:")
     print(selected_question.question)
 
-    prediction = collect_prediction()
+    prediction = collect_prediction(
+        selected_question
+    )
 
     print("\n[CHECKPOINT] Prediction recorded")
 
