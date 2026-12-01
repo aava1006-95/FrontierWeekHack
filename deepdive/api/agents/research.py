@@ -3,7 +3,7 @@ import argparse
 import json
 import re
 
-
+from pydantic import ValidationError
 from azure.ai.projects.models import (
     FunctionTool,
     PromptAgentDefinition,
@@ -181,8 +181,16 @@ def validate_evidence(
         if passage is None:
             raise ValueError("Invalid passage reference")
 
+        
         if card.supporting_quote not in passage["text"]:
-            raise ValueError("Supporting quote not found")
+            raise ValueError(
+                f"Invalid quotation in evidence {card.id}. "
+                f"Source: {card.source_id}. "
+                f"Passage: {card.passage_id}. "
+                f"Submitted quote: {card.supporting_quote!r}. "
+                f"Actual passage: {passage['text']!r}"
+            )
+
 
         used_sources[card.source_id] = {
             "source_id": source["source_id"],
@@ -402,19 +410,90 @@ def research(
                         "Agent did not retrieve any sources"
                     )
 
-                pack = EvidencePack.model_validate_json(
-                    response.output_text
-                )
+                
+                for attempt in range(2):
 
-                validated = validate_evidence(
-                    pack,
-                    retrieved,
-                    request.question_id,
-                )
+                    try:
+                        pack = EvidencePack.model_validate_json(
+                            response.output_text
+                        )
 
-                print("[VALIDATION] Evidence checks passed")
+                        validated = validate_evidence(
+                            pack,
+                            retrieved,
+                            request.question_id,
+                        )
 
-                return validated
+                        print(
+                            "[VALIDATION] Evidence checks passed"
+                        )
+
+                        return validated
+
+                    except (ValidationError, ValueError) as error:
+
+                        print(
+                            f"[VALIDATION] Attempt "
+                            f"{attempt + 1} failed"
+                        )
+
+                        if attempt == 1:
+
+                            print(
+                                "[RESEARCH] Unable to verify "
+                                "evidence after repair"
+                            )
+
+                            return EvidencePack(
+                                question_id=request.question_id,
+                                status="insufficient",
+                                cards=[],
+                                sources=[],
+                                missing_context=[
+                                    "The retrieved evidence "
+                                    "could not be verified."
+                                ],
+                            )
+
+                        print(
+                            "[REPAIR] Correcting research output"
+                        )
+
+                        repair_prompt = {
+                            "task": (
+                                "Correct your previous JSON output."
+                            ),
+                            "validation_error": str(error),
+                            "rules": [
+                                "Use only previously retrieved passages.",
+                                "Copy supporting quotes exactly.",
+                                "Do not change quotation punctuation.",
+                                "Remove any card you cannot verify.",
+                                "Do not call additional tools.",
+                                "Return only corrected EvidencePack JSON.",
+                            ],
+                        }
+
+                        response = client.responses.create(
+                            input=json.dumps(repair_prompt),
+                            conversation=conversation.id,
+                            tool_choice="none",
+                        )
+
+                        if (
+                            response.status != "completed"
+                            or not response.output_text
+                        ):
+                            return EvidencePack(
+                                question_id=request.question_id,
+                                status="insufficient",
+                                cards=[],
+                                sources=[],
+                                missing_context=[
+                                    "Evidence repair did not complete."
+                                ],
+                            )
+
 
             finally:
                 client.conversations.delete(
