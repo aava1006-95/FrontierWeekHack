@@ -231,6 +231,14 @@ def run_adaptive_learning(
         "Help the student understand one important "
         "discovery from their research."
     )
+    if evidence.status == "insufficient":
+        support_focus = (
+            "Help the student understand what the "
+            "research has discovered so far. "
+            "Explain what remains unknown. "
+            "Do not ask questions that require "
+            "information we have not found."
+        )
 
     max_activities = 2
 
@@ -537,9 +545,38 @@ def run_investigation():
 
     display_evidence(evidence)
 
-    if evidence.status != "sufficient":
-        print("\nMore evidence is needed.")
+    
+    if evidence.status == "blocked":
+        print(
+            "\nWe couldn't access the information "
+            "needed for this investigation."
+        )
         return
+
+    if not evidence.cards:
+        print(
+            "\nWe haven't found reliable information "
+            "for this question yet."
+        )
+        print(
+            "Try exploring a different question."
+        )
+        return
+
+    if evidence.status == "insufficient":
+        print(
+            "\nWe've made some interesting discoveries, "
+            "but we haven't answered everything yet."
+        )
+
+        print(
+            "Let's explore what we know so far."
+        )
+
+        print(
+            "[ROUTE] Continue with partial evidence"
+        )
+
 
     investigation_id = (
         f"investigation_{uuid4().hex[:12]}"
