@@ -50,6 +50,10 @@ class ActivitySpec(BaseModel):
         min_length=5,
         max_length=400,
     )
+    learning_support: str | None = Field(
+        default=None,
+        max_length=600,
+    )
 
     passage_ids: list[str]
     evidence_ids: list[str]

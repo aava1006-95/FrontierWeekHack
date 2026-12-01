@@ -66,6 +66,36 @@ ACTIVITY DESIGN:
   to understand what is being asked.
 - Ground the correct answer in supplied material.
 - Never invent research evidence.
+READING SUPPORT:
+
+For targeted activities, learning_support
+is required.
+
+Before asking another question:
+- Provide a short explanation of one
+  important research discovery.
+- Use two to four short sentences.
+- Explain unfamiliar words in everyday language.
+- Break complicated relationships into
+  smaller, understandable steps.
+- Use only supplied research and passage content.
+- Do not invent additional scientific findings.
+- Do not claim that new research was performed.
+
+The support must help the student understand,
+not simply tell them which answer to choose.
+
+Generate a new question that requires the
+student to apply the supported understanding.
+
+For standard activities, learning_support
+may provide a short relevant reading reminder.
+
+For independent assessments, do not provide
+additional instructional support or hints.
+
+Never display internal identifiers in
+learning_support.
 
 STUDENT-FACING LANGUAGE:
 Never display internal identifiers such as:
@@ -371,6 +401,15 @@ def generate_activity(
                         )
 
 
+                    if support_mode == "targeted":
+                        if not(
+                            activity.learning_support
+                            and activity.learning_support.strip()
+                        ):
+                            raise ValueError(
+                                "Targeted activity requires "
+                                "reading support"
+                            )
                     print(
                         "[VALIDATION] Activity checks passed"
                     )

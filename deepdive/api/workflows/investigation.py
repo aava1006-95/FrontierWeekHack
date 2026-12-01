@@ -149,6 +149,10 @@ def run_learning_activity(activity):
     print("WHAT DID YOU DISCOVER?")
     print("=" * 50)
 
+    if activity.learning_support:
+        print("\nLET'S EXPLORE A CLUE\n")
+    print(activity.learning_support)
+
     print("\n" + activity.prompt)
 
     hint_used = False
