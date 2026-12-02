@@ -19,6 +19,13 @@ from api.agents.mentor import generate_mentor_brief
 from api.schemas.mentor import TeacherGuidance
 
 from api.storage.learning_store import LearningStore
+from api.storage.instructional_profile import (
+    InstructionalProfileStore,
+)
+
+from api.storage.instructional_memory import (
+    summarize_instructional_profile,
+)
 
 from api.storage.classroom_store import (
     ClassroomStore,
@@ -41,8 +48,16 @@ from api.storage.learning_memory import (
 )
 from api.planning.learning_planner import (
     build_learning_plan,
-    SKILL_PRIORITY,
-    SKILL_OBJECTIVES,
+)
+
+from api.planning.probe_planner import (
+    build_initial_probe,
+    select_next_probe,
+    MAX_PROBE_ACTIVITIES,
+)
+
+from api.planning.probe_validation import (
+    validate_probe_activity,
 )
 
 from api.planning.exploration_context import (
@@ -206,8 +221,28 @@ def run_learning_activity(activity, store):
     print("=" * 50)
 
     if activity.learning_support:
+
         print("\nLET'S EXPLORE A CLUE\n")
+
         print(activity.learning_support)
+
+    if activity.design is not None:
+
+        material = activity.design.material
+
+        if material.origin == "instructional_example":
+
+            print("\nLET'S TRY AN EXAMPLE\n")
+
+        elif material.origin == "original_reading":
+
+            print("\nFROM YOUR READING\n")
+
+        else:
+
+            print("\nFROM OUR DISCOVERIES\n")
+
+        print(material.text)
 
     print("\n" + activity.prompt)
 
@@ -290,6 +325,7 @@ def run_learning_activity(activity, store):
 
     return result, submission
 
+
 def run_adaptive_learning(
     investigation_id,
     selected_question,
@@ -302,30 +338,30 @@ def run_adaptive_learning(
 ):
 
     observations = []
-    previous_prompts = []
+
+    previous_activities = []
+
     learning_events = []
 
-    target_skill = learning_plan.target_skill
+    activity_planning = []
 
-    support_mode = learning_plan.support_mode
-
-    support_focus = (
-        learning_plan.activity_goal
-        + "\n"
-        + learning_plan.learning_evidence_needed
+    probe = build_initial_probe(
+        learning_plan
     )
 
-    route_reason = learning_plan.selection_reason
-    if evidence.status == "insufficient":
-        support_focus = (
-            "Help the student understand what the "
-            "research has discovered so far. "
-            "Explain what remains unknown. "
-            "Do not ask questions that require "
-            "information we have not found."
-        )
-
     max_activities = learning_plan.max_activities
+
+    stop_reason = None
+
+    investigation["observations"] = []
+
+    investigation["learning_events"] = []
+
+    investigation["activity_planning"] = []
+
+    investigation["probe_policy"] = (
+        "probe_v1"
+    )
 
     for activity_number in range(max_activities):
 
@@ -335,92 +371,238 @@ def run_adaptive_learning(
         )
 
         print(
-            "[PLANNER] Activity target: "
-            f"{target_skill}"
+            "[PROBE] Stage: "
+            f"{probe.stage}"
         )
+
+        print(
+            "[PROBE] Target skill: "
+            f"{probe.target_skill}"
+        )
+
+        print(
+            "[PROBE] Selection reason: "
+            f"{probe.selection_reason}"
+        )
+
+        print(
+            "[PROBE] Support mode: "
+            f"{probe.support_mode}"
+        )
+
+        if probe.support_strategy is not None:
+
+            print(
+                "[PROBE] Support strategy: "
+                f"{probe.support_strategy}"
+            )
+
+        support_focus = (
+            learning_plan.activity_goal
+
+            + "\n\n"
+
+            + learning_plan.learning_evidence_needed
+
+            + "\n\n"
+
+            + probe.activity_goal
+
+            + "\n\n"
+
+            + probe.observation_boundary
+
+            + "\n\nEarlier learning history:\n"
+
+            + build_history_context(
+                learning_memory,
+
+                probe.target_skill,
+            )
+        )
+
+        if evidence.status == "insufficient":
+
+            # Append research constraints instead of
+            # replacing the instructional objective.
+
+            support_focus += (
+                "\n\nResearch limitations:\n"
+
+                "Help the student understand what "
+                "the research has discovered so far. "
+
+                "Preserve unresolved research gaps. "
+
+                "Do not require information that "
+                "the research has not established. "
+
+                "Continue practicing the specified "
+                "literacy operation."
+            )
+
+        support_focus += (
+            "\n\nInstructional constraints:\n"
+
+            "Follow the supplied probe plan. "
+
+            "Do not infer a learning difficulty "
+            "from an individual response. "
+
+            "Keep constructed examples separate "
+            "from retrieved scientific discoveries."
+        )
+
         activity = generate_activity(
             investigation_id=investigation_id,
+
             passage=DEMO_PASSAGE,
-            passage_id=selected_question.passage_id,
+
+            passage_id=(
+                selected_question.passage_id
+            ),
+
             question=selected_question.question,
+
             prediction=prediction,
+
             evidence=evidence,
-            target_skill=target_skill,
+
+            target_skill=probe.target_skill,
+
             previous_observations=observations,
-            support_mode=support_mode,
-            previous_prompts=previous_prompts,
-            support_focus=(
-                support_focus
 
-                + "\n\nResearch constraints:\n"
+            support_mode=probe.support_mode,
 
-                + (
-                    "Use only the available evidence. "
-                    "Preserve any unresolved research gaps. "
-                    "Do not require information that "
-                    "Research has not established."
-                )
+            previous_prompts=[
+                item.prompt
 
-                + "\n\nActivity design constraints:\n"
+                for item in previous_activities
+            ],
 
-                + (
-                    "Teach the target skill through "
-                    "the student's investigation. "
-                    "Use plausible alternative answers. "
-                    "Do not place the exact answer "
-                    "in the introductory learning support. "
-                    "Do not treat supported selection "
-                    "as independent comprehension."
-                )
+            support_focus=support_focus,
 
-                + "\n\nEarlier learning history:\n"
+            probe_plan=probe,
 
-                + build_history_context(
-                    learning_memory,
-                    target_skill,
-                )
+            previous_activities=(
+                previous_activities
             ),
         )
 
+        # Revalidate at the workflow boundary before
+        # showing the activity or recording responses.
 
-        
+        activity = validate_probe_activity(
+            activity=activity,
+
+            probe=probe,
+
+            evidence=evidence,
+
+            original_passage=DEMO_PASSAGE,
+
+            original_passage_id=(
+                selected_question.passage_id
+            ),
+
+            previous_activities=(
+                previous_activities
+            ),
+        )
+
+        if activity.investigation_id != investigation_id:
+
+            raise ValueError(
+                "Activity investigation mismatch"
+            )
+
         result, submission = run_learning_activity(
             activity,
+
             store,
         )
 
-        observations.append(result.observation)
-        previous_prompts.append(activity.prompt)
-        investigation["activity_planning"].append({
+        observation = result.observation
+
+        if observation.activity_id != activity.id:
+
+            raise ValueError(
+                "Observation activity mismatch"
+            )
+
+        if submission.activity_id != activity.id:
+
+            raise ValueError(
+                "Submission activity mismatch"
+            )
+
+        if observation.skill != probe.target_skill:
+
+            raise ValueError(
+                "Observation skill mismatch"
+            )
+
+        observations.append(
+            observation
+        )
+
+        previous_activities.append(
+            activity
+        )
+
+        planning_entry = {
             "activity_id": activity.id,
 
-            "target_skill": target_skill,
+            "target_skill": probe.target_skill,
 
-            "support_mode": support_mode,
+            "support_mode": probe.support_mode,
 
-            "selection_reason": route_reason,
+            "selection_reason": (
+                probe.selection_reason
+            ),
 
             "support_focus": support_focus,
-        })
+
+            "probe_plan": probe.model_dump(
+                mode="json"
+            ),
+        }
+
+        activity_planning.append(
+            planning_entry
+        )
 
         learning_events.append({
             "activity": activity.model_dump(
                 mode="json"
             ),
+
             "submission": submission.model_dump(
                 mode="json"
             ),
+
             "assessment": result.model_dump(
+                mode="json"
+            ),
+
+            "probe_plan": probe.model_dump(
                 mode="json"
             ),
         })
 
         investigation["observations"] = [
-            observation.model_dump(mode="json")
-            for observation in observations
+            item.model_dump(mode="json")
+
+            for item in observations
         ]
 
-        investigation["learning_events"] = learning_events
+        investigation["learning_events"] = (
+            learning_events
+        )
+
+        investigation["activity_planning"] = (
+            activity_planning
+        )
 
         investigation["next_action"] = (
             result.next_action
@@ -428,166 +610,120 @@ def run_adaptive_learning(
 
         store.save_checkpoint(
             investigation_id=investigation_id,
+
             state=investigation,
         )
 
+        completed_activities = len(
+            observations
+        )
 
-        if activity_number == max_activities - 1:
+        next_probe = select_next_probe(
+            previous_probe=probe,
+
+            observation=observation,
+
+            completed_activities=(
+                completed_activities
+            ),
+
+            max_activities=max_activities,
+        )
+
+        if next_probe is None:
+
+            if probe.stage == "transfer_check":
+
+                stop_reason = (
+                    "transfer_check_completed"
+                )
+
+            elif completed_activities >= max_activities:
+
+                stop_reason = (
+                    "activity_limit"
+                )
+
+            else:
+
+                stop_reason = (
+                    "scaffold_sequence_completed"
+                )
+
             break
 
-
-        if result.next_action in (
-            "scaffold_vocab",
-            "scaffold_sentence",
-            "retry_activity",
-        ):
+        if next_probe.stage == "scaffolded_application":
 
             print(
                 "\nLet's explore another helpful clue."
             )
 
-            requested_skill = {
-                "scaffold_vocab": "vocabulary",
-
-                "scaffold_sentence": (
-                    "sentence_comprehension"
-                ),
-
-                "retry_activity": activity.skill,
-            }[result.next_action]
-
-            if (
-                requested_skill
-                not in learning_plan.eligible_skills
-            ):
-
-                requested_skill = activity.skill
-
-            target_skill = requested_skill
-
-            support_mode = "targeted"
-
-            route_reason = (
-                f"response_route:{result.next_action}"
-            )
-
-            support_focus = (
-                SKILL_OBJECTIVES[target_skill][
-                    "activity_goal"
-                ]
-
-                + "\n"
-
-                + (
-                    "Provide accessible support and "
-                    "a new opportunity to apply the idea. "
-                    "Do not assume a specific learning "
-                    "difficulty from the previous answer."
-                )
-            )
-
-        elif result.next_action == "verify_claim":
+        elif next_probe.stage == "transfer_check":
 
             print(
-                "\nReady for another discovery?"
+                "\nLet's try what we've learned "
+                "in a new example."
             )
 
-            # Combine historical observation counts
-            # with responses recorded in this session.
+        probe = next_probe
 
-            updated_memory = {
-                "dimensions": {
-                    skill: dict(dimension)
+    if stop_reason is None:
 
-                    for skill, dimension in
-                    learning_memory[
-                        "dimensions"
-                    ].items()
-                }
-            }
+        stop_reason = "activity_limit"
 
-            for observation in observations:
+    investigation["next_action"] = (
+        "finish"
+    )
 
-                dimension = updated_memory[
-                    "dimensions"
-                ][observation.skill]
+    investigation["stop_reason"] = (
+        stop_reason
+    )
 
-                dimension["practice_responses"] += 1
+    store.save_checkpoint(
+        investigation_id=investigation_id,
 
-                if observation.result == "correct":
-
-                    dimension[
-                        "practice_answer_key_matches"
-                    ] += 1
-
-                if observation.hint_used:
-
-                    dimension["hints_used"] += 1
-
-            next_plan = build_learning_plan(
-                learning_memory=updated_memory,
-
-                curriculum_objective=(
-                    learning_plan.curriculum_objective
-                ),
-
-                eligible_skills=(
-                    learning_plan.eligible_skills
-                ),
-
-                max_activities=(
-                    learning_plan.max_activities
-                ),
-            )
-
-            target_skill = next_plan.target_skill
-
-            support_mode = next_plan.support_mode
-
-            route_reason = (
-                "coverage_replan:"
-                + next_plan.selection_reason
-            )
-
-            support_focus = (
-                next_plan.activity_goal
-
-                + "\n"
-
-                + next_plan.learning_evidence_needed
-            )
-
-        else:
-
-            break
-
+        state=investigation,
+    )
 
     print("\n" + "=" * 50)
+
     print("YOUR DISCOVERY JOURNEY")
+
     print("=" * 50)
 
     print(
-        "\nYou explored a question, made a prediction, "
-        "read new information and checked your understanding."
+        "\nYou explored a question, made a "
+        "prediction, read new information and "
+        "practiced applying what you learned."
     )
 
     print(
-        f"\n[SESSION] Completed "
+        "\n[SESSION] Completed "
         f"{len(observations)} learning activities"
+    )
+
+    print(
+        f"[PROBE] Sequence ended: {stop_reason}"
     )
 
     return {
         "observations": [
-            observation.model_dump()
-            for observation in observations
+            item.model_dump(mode="json")
+
+            for item in observations
         ],
-        "next_action": result.next_action,
-        "stop_reason": (
-            "activity_limit"
-            if len(observations) == max_activities
-            else "route_not_handled"
-        ),
+
+        "learning_events": learning_events,
+
+        "activity_planning": activity_planning,
+
+        "probe_policy": "probe_v1",
+
+        "next_action": "finish",
+
+        "stop_reason": stop_reason,
     }
+
 
 
 def run_teacher_review(investigation):
@@ -715,6 +851,9 @@ def run_teacher_review(investigation):
 def run_investigation():
 
     store = LearningStore()
+    instructional_profiles = InstructionalProfileStore(
+        store.db_path
+    )
 
     classroom_store = ClassroomStore(
         store.db_path
@@ -744,6 +883,17 @@ def run_investigation():
     learning_memory = summarize_learning_profile(
         profile_before
     )
+    instructional_profile_before = (
+        instructional_profiles.get_profile(
+            student_id=student_id,
+        )
+    )
+
+    instructional_memory_before = (
+        summarize_instructional_profile(
+            instructional_profile_before
+        )
+    )
 
     learning_plan = build_learning_plan(
         learning_memory=learning_memory,
@@ -752,7 +902,7 @@ def run_investigation():
 
         eligible_skills=DEMO_ELIGIBLE_SKILLS,
 
-        max_activities=2,
+        max_activities=MAX_PROBE_ACTIVITIES,
     )
 
     exploration_context = build_exploration_context(
@@ -785,6 +935,11 @@ def run_investigation():
     print(
         f"\n[MEMORY] Loaded "
         f"{previous_count} previous learning events"
+    )
+    print(
+        "[INSTRUCTION] Loaded "
+        f"{instructional_memory_before['summary']['instructional_events']} "
+        "previous instructional events"
     )
     print(
         "\n[CURIOSITY] Loaded "
@@ -873,11 +1028,16 @@ def run_investigation():
         "learning_events": [],
         "question_shared": False,
         "learning_memory_before": learning_memory,
+        "instructional_memory_before": (
+            instructional_memory_before
+        ),
+        "instructional_memory_after": None,
         "learning_plan": learning_plan.model_dump(
             mode="json"
         ),
         "exploration_context": exploration_context,
         "activity_planning": [],
+        "probe_policy": "probe_v1",
         "research_gap_context": None,
         "prediction_reflection": None,
         "continuation_context": None,
@@ -1191,6 +1351,23 @@ def run_investigation():
 
         investigation["learning_memory_after"] = (
             summarize_learning_profile(profile_after)
+        )
+        instructional_profile_after = (
+            instructional_profiles.get_profile(
+                student_id=student_id,
+            )
+        )
+
+        investigation["instructional_memory_after"] = (
+            summarize_instructional_profile(
+                instructional_profile_after
+            )
+        )
+
+        print(
+            "\n[INSTRUCTION] Updated profile: "
+            f"{instructional_profile_after['summary']['instructional_events']} "
+            "recorded instructional events"
         )
 
         

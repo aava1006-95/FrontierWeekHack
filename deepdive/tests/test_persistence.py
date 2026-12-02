@@ -156,21 +156,55 @@ def test_independent_activity_is_separate(store):
     assert profile["practice_attempts"] == 0
 
 
-def test_explicit_support_prevents_independent_credit(store):
 
-    activity = independent_activity(
-        learning_support=(
-            "Ingestion means swallowing something."
-        ),
-    )
+def test_independent_activity_rejects_explicit_support(store):
 
-    submit(store, activity=activity)
+    with pytest.raises(
+        ValueError,
+
+        match="Independent exit cannot contain learning support",
+    ):
+
+        independent_activity(
+            learning_support=(
+                "Ingestion means swallowing something."
+            ),
+        )
 
     profile = vocabulary_profile(store)
+
+    assert profile["total_observations"] == 0
+
+    assert profile["independent_attempts"] == 0
+
+    assert profile["practice_attempts"] == 0
+
+
+def test_explicit_support_is_recorded_as_practice(store):
+
+    data = make_activity().model_dump()
+
+    data["support_mode"] = "targeted"
+
+    data["learning_support"] = (
+        "Ingestion means swallowing something."
+    )
+
+    activity = ActivitySpec.model_validate(data)
+
+    assert submit(store, activity=activity) is True
+
+    profile = vocabulary_profile(store)
+
+    assert profile["total_observations"] == 1
+
+    assert profile["practice_attempts"] == 1
 
     assert profile["practice_correct"] == 1
 
     assert profile["independent_attempts"] == 0
+
+    assert profile["independent_correct"] == 0
 
 
 def test_repeated_attempt_is_not_independent(store):

@@ -3,6 +3,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from api.schemas.activity_design import ActivityDesign
+
 
 Skill = Literal[
     "vocabulary",
@@ -54,6 +56,7 @@ class ActivitySpec(BaseModel):
         default=None,
         max_length=600,
     )
+    design: ActivityDesign | None = None
 
     passage_ids: list[str]
     evidence_ids: list[str]
@@ -94,16 +97,32 @@ class ActivitySpec(BaseModel):
             raise ValueError("Invalid feedback references")
 
         if self.type == "independent_exit":
+
             if self.hint is not None:
+
                 raise ValueError(
                     "Independent exit cannot contain hints"
                 )
 
+            if self.learning_support is not None:
+
+                raise ValueError(
+                    "Independent exit cannot contain "
+                    "learning support"
+                )
+
             if self.support_mode != "independent":
+
                 raise ValueError(
                     "Invalid independent support mode"
                 )
 
+        elif self.support_mode == "independent":
+
+            raise ValueError(
+                "Independent support mode requires "
+                "an independent exit activity"
+            )
         return self
 
 

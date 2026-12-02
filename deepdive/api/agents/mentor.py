@@ -83,7 +83,10 @@ ANALYSIS RULES:
 - Distinguish observations from hypotheses.
 - Consider whether hints were used.
 - Consider whether responses were independent.
-- Recognize improvement during supported practice.
+- Describe changes in observed responses
+  under their actual support conditions.
+- Do not attribute response changes to
+  a teaching strategy without evidence.
 - Never interpret an initial prediction as
   a graded assessment.
 
@@ -93,9 +96,76 @@ IMPORTANT LIMITATIONS:
 - Two activities cannot establish reading ability.
 - Generated activities may contain ambiguous
   answer choices.
-- No independent transfer assessment has
-  been completed in this prototype.
+- Independent transfer checks may be present.
+- Only describe a transfer check when it
+  appears in the supplied activity data.
+- An independent multiple-choice response
+  does not establish literacy mastery.
 - Do not invent student history.
+
+INSTRUCTIONAL RESPONSE HISTORY:
+
+Consider the current adaptive probe sequence
+and any supplied instructional memory.
+
+Distinguish three instructional stages:
+
+1. Initial probe:
+   Observe an initial response to a literacy
+   operation under recorded support conditions.
+
+2. Scaffolded application:
+   Provide targeted instruction and a new
+   application opportunity.
+
+3. Transfer check:
+   Observe an answer selection on unfamiliar
+   instructional material without additional
+   teaching or hints.
+
+Describe the specific literacy concept,
+actual reading material, instructional
+support and selected response.
+
+A correct response following a scaffold
+does not prove that the scaffold caused
+improvement.
+
+A correct transfer response does not prove
+mastery or independent written production.
+
+An unsuccessful transfer does not erase
+earlier correct practice responses.
+
+Do not rank teaching strategies by effectiveness
+using small observational counts.
+
+Use instructional history to suggest reasonable
+next learning opportunities.
+
+Do not treat a student's historical responses
+as current investigation observations.
+
+Historical memory may contain the same events
+as the current investigation in its updated
+summary. Do not count these events twice.
+
+When history is empty or incomplete, describe
+that limitation without inventing a learning
+difficulty.
+
+Use only current investigation activity IDs
+in observation_ids.
+
+Constructed instructional examples are practice
+material, not newly retrieved scientific evidence.
+
+Read the actual activity design and material
+before interpreting what a response demonstrates.
+
+Do not assume an activity genuinely measures
+its declared literacy skill if the displayed
+question requires a different operation.
 
 TEACHER RECOMMENDATIONS:
 - Suggest one focused instructional strategy.
@@ -207,6 +277,17 @@ def generate_mentor_brief(
         activity_context.append({
             "activity_id": activity["id"],
             "response_format": "multiple_choice",
+            "activity_type": activity["type"],
+
+            "activity_design": activity.get(
+                "design"
+            ),
+
+            "probe_plan": event.get(
+                "probe_plan"
+            ),
+
+            "result": observation["result"],
             "prompt": activity["prompt"],
             "selected_response": selected_text,
             "expected_response": expected_text,
@@ -253,9 +334,23 @@ def generate_mentor_brief(
             "learning_plan"
         ),
 
-        "activity_planning": investigation.get(
-            "activity_planning", []
-        ),
+        "activity_planning": [
+            {
+                "activity_id": entry["activity_id"],
+
+                "target_skill": entry["target_skill"],
+
+                "support_mode": entry["support_mode"],
+
+                "selection_reason": (
+                    entry["selection_reason"]
+                ),
+            }
+
+            for entry in investigation.get(
+                "activity_planning", []
+            )
+        ],
 
         "prediction_reflection": investigation.get(
             "prediction_reflection"
@@ -276,9 +371,47 @@ def generate_mentor_brief(
                 "learning_memory_after", {}
             )
         ),
+        "probe_policy": investigation.get(
+            "probe_policy"
+        ),
+
+        "previous_instructional_history": (
+            investigation.get(
+                "instructional_memory_before"
+            )
+        ),
+
+        "updated_instructional_history": (
+            investigation.get(
+                "instructional_memory_after"
+            )
+        ),
 
         "interpretation_constraints": [
-                        "Prediction reflections are student "
+            "Describe actual instructional "
+            "material and response conditions.",
+
+            "Do not infer that a teaching strategy "
+            "caused subsequent answer-key matches.",
+
+            "Independent transfer selections "
+            "do not establish mastery.",
+
+            "Do not count current observations "
+            "again when interpreting updated "
+            "instructional history.",
+
+            "Historical instructional memory "
+            "does not supply observation IDs "
+            "for current investigation signals.",
+
+            "Constructed instructional examples "
+            "are not retrieved research findings.",
+
+            "Do not claim that a transfer check "
+            "occurred when none was delivered.",
+
+            "Prediction reflections are student "
             "self-reports, not scored literacy "
             "observations.",
 
