@@ -156,3 +156,112 @@ LEFT JOIN observations o
     AND o.skill = sk.skill
 
 GROUP BY s.student_id, sk.skill;
+
+-- Classroom ownership
+
+CREATE TABLE IF NOT EXISTS classrooms (
+    classroom_id TEXT PRIMARY KEY,
+
+    teacher_id TEXT NOT NULL
+        REFERENCES teachers(teacher_id),
+
+    display_name TEXT NOT NULL,
+
+    grade_level INTEGER NOT NULL
+        CHECK (grade_level BETWEEN 6 AND 8),
+
+    created_at TEXT NOT NULL
+        DEFAULT CURRENT_TIMESTAMP
+);
+
+
+-- Classroom membership
+
+CREATE TABLE IF NOT EXISTS class_enrollments (
+    classroom_id TEXT NOT NULL
+        REFERENCES classrooms(classroom_id),
+
+    student_id TEXT NOT NULL
+        REFERENCES students(student_id),
+
+    enrolled_at TEXT NOT NULL
+        DEFAULT CURRENT_TIMESTAMP,
+
+    PRIMARY KEY (classroom_id, student_id)
+);
+
+
+CREATE INDEX IF NOT EXISTS idx_classrooms_teacher
+ON classrooms(teacher_id);
+
+
+CREATE INDEX IF NOT EXISTS idx_enrollments_student
+ON class_enrollments(student_id);
+
+
+-- Deterministic classroom learning metrics
+
+CREATE VIEW IF NOT EXISTS class_learning_profiles AS
+
+SELECT
+    e.classroom_id,
+    p.skill,
+
+    COUNT(*) AS enrolled_students,
+
+    SUM(
+        CASE
+            WHEN p.total_observations > 0
+            THEN 1 ELSE 0
+        END
+    ) AS students_observed,
+
+    SUM(
+        CASE
+            WHEN p.total_observations = 0
+            THEN 1 ELSE 0
+        END
+    ) AS students_unobserved,
+
+    SUM(
+        CASE
+            WHEN p.practice_attempts > 0
+            THEN 1 ELSE 0
+        END
+    ) AS students_with_practice,
+
+    SUM(
+        CASE
+            WHEN p.independent_attempts > 0
+            THEN 1 ELSE 0
+        END
+    ) AS students_with_independent_checks,
+
+    SUM(p.total_observations)
+        AS total_observations,
+
+    SUM(p.practice_attempts)
+        AS practice_attempts,
+
+    SUM(p.practice_correct)
+        AS practice_correct,
+
+    SUM(p.independent_attempts)
+        AS independent_attempts,
+
+    SUM(p.independent_correct)
+        AS independent_correct,
+
+    SUM(p.hints_used)
+        AS hints_used,
+
+    MAX(p.last_observed_at)
+        AS last_observed_at
+
+FROM class_enrollments e
+
+JOIN learning_profiles p
+    ON p.student_id = e.student_id
+
+GROUP BY e.classroom_id, p.skill;
+

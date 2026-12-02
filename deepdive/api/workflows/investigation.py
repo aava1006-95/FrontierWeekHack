@@ -18,9 +18,12 @@ from api.schemas.curiosity import (
 from api.agents.mentor import generate_mentor_brief
 from api.schemas.mentor import TeacherGuidance
 
-from api.storage.learning_store import (
-    LearningStore,
-    DEMO_STUDENT_ID,
+from api.storage.learning_store import LearningStore
+
+from api.storage.classroom_store import ClassroomStore
+
+from api.workflows.student_selection import (
+    select_demo_student,
 )
 
 from api.storage.learning_memory import (
@@ -565,16 +568,28 @@ def run_teacher_review(investigation):
     }
 
 
+
+
+
+
 def run_investigation():
 
     store = LearningStore()
-    store.ensure_demo_identities()
 
-    student_id = DEMO_STUDENT_ID
+    classroom_store = ClassroomStore(
+        store.db_path
+    )
+
+    classroom_store.ensure_demo_classroom()
+
+    student_id = select_demo_student(
+        classroom_store
+    )
 
     profile_before = store.get_learning_profile(
         student_id
     )
+
 
     learning_memory = summarize_learning_profile(
         profile_before
