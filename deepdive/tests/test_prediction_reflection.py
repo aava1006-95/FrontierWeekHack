@@ -16,7 +16,6 @@ from api.planning.reflection import (
 
 from api.workflows.prediction_reflection import (
     collect_reflection_choice,
-    collect_evidence_choice,
     run_prediction_reflection,
 )
 
@@ -284,37 +283,63 @@ def test_reflection_choice_validates_input():
     assert result == "thinking_changed"
 
 
-def test_evidence_selection_can_be_skipped():
+
+def test_reflection_requires_only_one_response():
 
     with patch(
         "builtins.input",
+        side_effect=["2"],
+    ) as mock_input:
 
-        return_value="0",
-    ):
+        reflection = run_prediction_reflection(
+            investigation_id="investigation_001",
 
-        result = collect_evidence_choice(
-            make_evidence()
+            original_prediction=(
+                "Plastic might look like food."
+            ),
+
+            evidence=make_evidence(),
         )
 
-    assert result is None
+    assert mock_input.call_count == 1
+
+    assert reflection.reflection_choice == (
+        "thinking_changed"
+    )
+
+    assert reflection.selected_evidence_id is None
 
 
-def test_evidence_selection_validates_input():
+def test_reflection_does_not_repeat_discoveries(capsys):
+
+    evidence = make_evidence()
 
     with patch(
         "builtins.input",
-
-        side_effect=["99", "1"],
+        return_value="1",
     ):
 
-        result = collect_evidence_choice(
-            make_evidence()
+        run_prediction_reflection(
+            investigation_id="investigation_001",
+
+            original_prediction=(
+                "Plastic might look like food."
+            ),
+
+            evidence=evidence,
         )
 
-    assert result == "card1"
+    output = capsys.readouterr().out
+
+    assert "Choose a discovery" not in output
+
+    for card in evidence.cards:
+
+        assert card.accessible_claim not in output
 
 
-def test_complete_reflection_interaction():
+
+def test_complete_reflection_interaction(capsys):
 
     evidence = make_evidence(
         gaps=[
@@ -325,8 +350,8 @@ def test_complete_reflection_interaction():
     with patch(
         "builtins.input",
 
-        side_effect=["3", "2"],
-    ):
+        side_effect=["3"],
+    ) as mock_input:
 
         reflection = run_prediction_reflection(
             investigation_id="investigation_001",
@@ -338,14 +363,23 @@ def test_complete_reflection_interaction():
             evidence=evidence,
         )
 
+    assert mock_input.call_count == 1
+
     assert reflection.reflection_choice == (
         "needs_more_information"
     )
 
-    assert reflection.selected_evidence_id == "card2"
+    assert reflection.selected_evidence_id is None
 
     assert reflection.research_gap_count == 1
 
+    assert reflection.scored is False
+
+    output = capsys.readouterr().out
+
+    assert "There's still more to discover!" in output
+
+    assert "Long-term effects remain unknown." not in output
 
 def test_reflection_serialization():
 

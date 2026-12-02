@@ -8,32 +8,29 @@ from api.planning.reflection import (
 REFLECTION_OPTIONS = {
     "1": (
         "thinking_unchanged",
-        "I still think my first idea makes sense.",
+        "I still think so.",
     ),
 
     "2": (
         "thinking_changed",
-        "My thinking has changed.",
+        "I changed my mind.",
     ),
 
     "3": (
         "needs_more_information",
-        "I need more information.",
+        "I want to learn more.",
     ),
 
     "4": (
         "still_unsure",
-        "I'm still not sure.",
+        "I'm not sure yet.",
     ),
 }
 
 
 def collect_reflection_choice():
 
-    print(
-        "\nAfter exploring the discoveries, "
-        "what do you think now?\n"
-    )
+    print("\nDid your idea change?\n")
 
     for key, (_, label) in (
         REFLECTION_OPTIONS.items()
@@ -58,62 +55,6 @@ def collect_reflection_choice():
         )
 
 
-def collect_evidence_choice(evidence):
-
-    if not evidence.cards:
-
-        return None
-
-    print(
-        "\nWas there a discovery that helped "
-        "you think about your idea?"
-    )
-
-    options = {
-        str(index): card.id
-
-        for index, card in enumerate(
-            evidence.cards,
-
-            start=1,
-        )
-    }
-
-    for index, card in enumerate(
-        evidence.cards,
-
-        start=1,
-    ):
-
-        print(
-            f"\n{index}. "
-            f"{card.accessible_claim}"
-        )
-
-    print(
-        "\n0. I'm not sure / skip"
-    )
-
-    while True:
-
-        choice = input(
-            "\nChoose a discovery: "
-        ).strip()
-
-        if choice == "0":
-
-            return None
-
-        if choice in options:
-
-            return options[choice]
-
-        print(
-            "Please select an available "
-            "discovery or enter 0."
-        )
-
-
 def run_prediction_reflection(
     *,
     investigation_id,
@@ -122,12 +63,10 @@ def run_prediction_reflection(
 ):
 
     print("\n" + "=" * 50)
-    print("LET'S REVISIT YOUR FIRST IDEA!")
+    print("THINK ABOUT YOUR FIRST IDEA")
     print("=" * 50)
 
-    print(
-        "\nYour original prediction:"
-    )
+    print("\nYour first idea:")
 
     print(original_prediction)
 
@@ -135,26 +74,14 @@ def run_prediction_reflection(
         collect_reflection_choice()
     )
 
-    selected_evidence_id = (
-        collect_evidence_choice(
-            evidence
-        )
-    )
-
     reflection = build_prediction_reflection(
         investigation_id=investigation_id,
 
-        original_prediction=(
-            original_prediction
-        ),
+        original_prediction=original_prediction,
 
-        reflection_choice=(
-            reflection_choice
-        ),
+        reflection_choice=reflection_choice,
 
-        selected_evidence_id=(
-            selected_evidence_id
-        ),
+        selected_evidence_id=None,
 
         evidence=evidence,
     )
@@ -163,22 +90,18 @@ def run_prediction_reflection(
         evidence
     )
 
-    if gap_context["research_gaps"]:
+    if (
+        gap_context["research_coverage"]
+        == "open_questions_remain"
+    ):
 
         print(
-            "\nThere are still some things "
-            "we haven't discovered!"
+            "\nThere's still more to discover!"
         )
 
-        for gap in gap_context[
-            "research_gaps"
-        ]:
-
-            print(f"- {gap}")
-
     print(
-        "\nIt's okay if your ideas change "
-        "or you still have questions."
+        "\nIt's okay to change your mind "
+        "or have more questions."
     )
 
     return reflection
