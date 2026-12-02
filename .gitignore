@@ -44,3 +44,9 @@ site/
 challenge-*/sdk-track/solutions/
 factory/.env
 factory/.env
+
+# DeepDive private runtime data
+deepdive/data/checkpoints/
+deepdive/data/*.db
+deepdive/data/*.db-wal
+deepdive/data/*.db-shm
