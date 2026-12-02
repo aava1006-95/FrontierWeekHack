@@ -20,8 +20,17 @@ from api.schemas.mentor import TeacherGuidance
 
 from api.storage.learning_store import LearningStore
 
-from api.storage.classroom_store import ClassroomStore
+from api.storage.classroom_store import (
+    ClassroomStore,
+    DEMO_CLASSROOM_ID,
+)
+from api.storage.curiosity_store import (
+    CuriosityStore,
+)
 
+from api.storage.curiosity_profile import (
+    CuriosityProfileStore,
+)
 from api.workflows.student_selection import (
     select_demo_student,
 )
@@ -425,30 +434,6 @@ def run_adaptive_learning(
         ),
     }
 
-def ask_question_sharing(selected_question):
-
-    print("\nWould you like to share your question")
-    print("with your teacher?")
-
-    print("\n" + selected_question.question)
-
-    print("\n1. Share my question")
-    print("2. Not now")
-
-    while True:
-
-        choice = input(
-            "\nChoose an option: "
-        ).strip()
-
-        if choice == "1":
-            return True
-
-        if choice == "2":
-            return False
-
-        print("Please choose 1 or 2.")
-
 
 def run_teacher_review(investigation):
 
@@ -581,6 +566,13 @@ def run_investigation():
     )
 
     classroom_store.ensure_demo_classroom()
+    curiosity_store = CuriosityStore(
+        store.db_path
+    )
+
+    curiosity_profiles = CuriosityProfileStore(
+        store.db_path
+    )
 
     student_id = select_demo_student(
         classroom_store
@@ -588,6 +580,9 @@ def run_investigation():
 
     profile_before = store.get_learning_profile(
         student_id
+    )
+    curiosity_before = curiosity_profiles.get_profile(
+        student_id=student_id,
     )
 
 
@@ -599,6 +594,11 @@ def run_investigation():
     print("DeepDive - Discover Something New")
     print("=" * 50)
 
+    print(
+        "\nYour teacher can see the questions "
+        "you investigate in this classroom "
+        "to help support your learning."
+    )
     print(
         f"\nWelcome, "
         f"{profile_before['display_name']}!"
@@ -614,6 +614,19 @@ def run_investigation():
         f"\n[MEMORY] Loaded "
         f"{previous_count} previous learning events"
     )
+    print(
+        "\n[CURIOSITY] Loaded "
+        f"{curiosity_before['summary']['selected_root_questions']} "
+        "previous exploration choices"
+    )
+
+    if curiosity_before["pending_followups"]:
+
+        print(
+            "[CURIOSITY] "
+            f"{len(curiosity_before['pending_followups'])} "
+            "follow-up questions awaiting exploration"
+        )
 
     print("\nYour reading:")
     print(DEMO_PASSAGE)
@@ -650,10 +663,13 @@ def run_investigation():
         question=selected_question.question,
         prediction=prediction,
         passage=DEMO_PASSAGE,
+        classroom_id=DEMO_CLASSROOM_ID,
     )
 
     investigation = {
         "investigation_id": investigation_id,
+        "classroom_id": DEMO_CLASSROOM_ID,
+        "teacher_question_visibility": "classroom",
         "question": selected_question.model_dump(
             mode="json"
         ),
@@ -676,6 +692,19 @@ def run_investigation():
 
     try:
 
+        curiosity_store.register_root_question(
+            investigation_id=investigation_id,
+
+            student_id=student_id,
+
+            question=selected_question,
+        )
+
+        print(
+            "\n[CURIOSITY] Selected question "
+            "saved to curiosity graph"
+        )
+        
         research_request = create_research_request(
             selected_question,
             DEMO_OBJECTIVE,
@@ -688,16 +717,50 @@ def run_investigation():
 
         print("[AGENT] Research completed")
 
+        
         investigation["evidence"] = (
             evidence.model_dump(mode="json")
         )
 
         store.save_checkpoint(
             investigation_id=investigation_id,
+
             state=investigation,
         )
 
+        research_outcome = (
+            curiosity_store.record_research_outcome(
+                investigation_id=investigation_id,
+
+                student_id=student_id,
+
+                evidence=evidence,
+            )
+        )
+
+        print(
+            "\n[CURIOSITY] Research status: "
+            f"{research_outcome['root_status']}"
+        )
+
+        print(
+            "[CURIOSITY] Research gaps saved: "
+            f"{len(research_outcome['research_gap_ids'])}"
+        )
+
+        graph = curiosity_store.get_graph(
+            investigation_id=investigation_id,
+
+            student_id=student_id,
+        )
+
+        print(
+            "[CURIOSITY] Discoveries available: "
+            f"{graph['discovery_count']}"
+        )
+
         display_evidence(evidence)
+
 
         if evidence.status == "blocked":
 
@@ -773,29 +836,16 @@ def run_investigation():
             summarize_learning_profile(profile_after)
         )
 
-        shared_question = ask_question_sharing(
-            selected_question
-        )
-
-        investigation["question_shared"] = (
-            shared_question
-        )
-
+        
         store.save_checkpoint(
             investigation_id=investigation_id,
             state=investigation,
-            question_shared=shared_question,
         )
 
-        if shared_question:
-            print(
-                "\n[CHECKPOINT] Question sharing approved"
-            )
-        else:
-            print(
-                "\n[CHECKPOINT] Question not shared"
-            )
-
+        print(
+            "\n[CLASSROOM] Investigation question "
+            "available to assigned teacher"
+        )
         # Synthetic teacher demonstration only.
         # Production authorization is not implemented.
 
@@ -823,19 +873,55 @@ def run_investigation():
         store.complete_investigation(
             investigation_id=investigation_id,
             state=investigation,
-            question_shared=shared_question,
+            
         )
 
         print("\n[MEMORY] Investigation saved")
 
         print("\n--- Student Learning Profile ---\n")
 
+        
         print(json.dumps(
             profile_after,
             indent=2,
         ))
 
+        curiosity_after = curiosity_profiles.get_profile(
+            student_id=student_id,
+        )
+
+        print(
+            "\n--- Student Curiosity Profile ---\n"
+        )
+
+        print(json.dumps(
+            {
+                "summary": curiosity_after["summary"],
+
+                "candidate_interest_topics": (
+                    curiosity_after[
+                        "candidate_interest_topics"
+                    ]
+                ),
+
+                "selected_questions": (
+                    curiosity_after[
+                        "selected_questions"
+                    ]
+                ),
+
+                "unresolved_research_gaps": (
+                    curiosity_after[
+                        "unresolved_research_gaps"
+                    ]
+                ),
+            },
+
+            indent=2,
+        ))
+
         return investigation
+
 
     except (KeyboardInterrupt, EOFError):
 

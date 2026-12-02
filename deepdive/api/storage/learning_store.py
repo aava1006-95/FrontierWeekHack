@@ -96,6 +96,7 @@ class LearningStore:
             "teacher_id": DEMO_TEACHER_ID,
         }
 
+    
     def start_investigation(
         self,
         *,
@@ -104,6 +105,7 @@ class LearningStore:
         question,
         prediction,
         passage,
+        classroom_id=None,
     ):
 
         values = (
@@ -116,7 +118,34 @@ class LearningStore:
 
         with database_connection(self.db_path) as db:
 
-            db.execute(
+            db.execute("BEGIN IMMEDIATE")
+
+            if classroom_id is not None:
+
+                enrollment = db.execute(
+                    """
+                    SELECT 1
+
+                    FROM class_enrollments
+
+                    WHERE classroom_id = ?
+
+                        AND student_id = ?
+                    """,
+                    (
+                        classroom_id,
+                        student_id,
+                    ),
+                ).fetchone()
+
+                if enrollment is None:
+
+                    raise PermissionError(
+                        "Student is not enrolled "
+                        "in this classroom"
+                    )
+
+            cursor = db.execute(
                 """
                 INSERT INTO investigations (
                     investigation_id,
@@ -125,11 +154,16 @@ class LearningStore:
                     prediction,
                     passage
                 )
+
                 VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT(investigation_id) DO NOTHING
+
+                ON CONFLICT(investigation_id)
+                    DO NOTHING
                 """,
                 values,
             )
+
+            created = cursor.rowcount == 1
 
             existing = db.execute(
                 """
@@ -139,19 +173,70 @@ class LearningStore:
                     question,
                     prediction,
                     passage
+
                 FROM investigations
+
                 WHERE investigation_id = ?
                 """,
                 (investigation_id,),
             ).fetchone()
 
             if tuple(existing) != values:
+
                 raise ValueError(
                     "Investigation ID already exists "
                     "with different content"
                 )
 
+            attribution = db.execute(
+                """
+                SELECT classroom_id
+
+                FROM investigation_classrooms
+
+                WHERE investigation_id = ?
+                """,
+                (investigation_id,),
+            ).fetchone()
+
+            existing_classroom = (
+                attribution["classroom_id"]
+
+                if attribution is not None
+
+                else None
+            )
+
+            if created:
+
+                if classroom_id is not None:
+
+                    db.execute(
+                        """
+                        INSERT INTO investigation_classrooms (
+                            investigation_id,
+                            classroom_id,
+                            student_id
+                        )
+
+                        VALUES (?, ?, ?)
+                        """,
+                        (
+                            investigation_id,
+                            classroom_id,
+                            student_id,
+                        ),
+                    )
+
+            elif existing_classroom != classroom_id:
+
+                raise ValueError(
+                    "Investigation already exists "
+                    "with different classroom attribution"
+                )
+
         return investigation_id
+
 
     def record_activity(
         self,

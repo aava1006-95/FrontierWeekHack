@@ -265,3 +265,218 @@ JOIN learning_profiles p
 
 GROUP BY e.classroom_id, p.skill;
 
+
+-- Persistent curiosity graph
+
+CREATE TABLE IF NOT EXISTS curiosity_nodes (
+
+    node_id TEXT PRIMARY KEY,
+
+    investigation_id TEXT NOT NULL
+        REFERENCES investigations(investigation_id),
+
+    parent_node_id TEXT,
+
+    node_type TEXT NOT NULL
+        CHECK (
+            node_type IN (
+                'question',
+                'research_gap'
+            )
+        ),
+
+    content TEXT NOT NULL
+        CHECK (
+            length(trim(content)) BETWEEN 1 AND 1000
+        ),
+
+    origin TEXT NOT NULL
+        CHECK (
+            origin IN (
+                'ai_selected',
+                'student_authored',
+                'ai_suggested',
+                'research_gap',
+                'unknown'
+            )
+        ),
+
+    status TEXT NOT NULL
+        CHECK (
+            status IN (
+                'suggested',
+                'selected',
+                'explored',
+                'unresolved',
+                'dismissed'
+            )
+        ),
+
+    metadata_json TEXT NOT NULL
+        DEFAULT '{}',
+
+    created_at TEXT NOT NULL
+        DEFAULT CURRENT_TIMESTAMP,
+
+    UNIQUE (
+        investigation_id,
+        node_id
+    ),
+
+    FOREIGN KEY (
+        investigation_id,
+        parent_node_id
+    )
+    REFERENCES curiosity_nodes (
+        investigation_id,
+        node_id
+    ),
+
+    CHECK (
+        parent_node_id IS NULL
+        OR parent_node_id <> node_id
+    ),
+
+    CHECK (
+        parent_node_id IS NOT NULL
+        OR node_type = 'question'
+    ),
+
+    CHECK (
+        (
+            node_type = 'research_gap'
+            AND origin = 'research_gap'
+            AND status IN (
+                'unresolved',
+                'explored',
+                'dismissed'
+            )
+        )
+        OR
+        (
+            node_type = 'question'
+            AND origin <> 'research_gap'
+        )
+    )
+
+);
+
+
+-- Exactly one root question per investigation.
+
+CREATE UNIQUE INDEX IF NOT EXISTS
+    idx_curiosity_investigation_root
+ON curiosity_nodes(investigation_id)
+WHERE parent_node_id IS NULL;
+
+
+-- Efficient graph traversal.
+
+CREATE INDEX IF NOT EXISTS
+    idx_curiosity_parent
+ON curiosity_nodes(
+    investigation_id,
+    parent_node_id
+);
+
+
+-- Efficient investigation status queries.
+
+CREATE INDEX IF NOT EXISTS
+    idx_curiosity_status
+ON curiosity_nodes(
+    investigation_id,
+    status
+);
+
+
+-- Classroom attribution for investigations.
+-- New classroom investigations are automatically
+-- visible to their assigned classroom teacher.
+
+CREATE TABLE IF NOT EXISTS investigation_classrooms (
+
+    investigation_id TEXT PRIMARY KEY
+        REFERENCES investigations(investigation_id),
+
+    classroom_id TEXT NOT NULL
+        REFERENCES classrooms(classroom_id),
+
+    student_id TEXT NOT NULL,
+
+    created_at TEXT NOT NULL
+        DEFAULT CURRENT_TIMESTAMP,
+
+    FOREIGN KEY (
+        classroom_id,
+        student_id
+    )
+    REFERENCES class_enrollments (
+        classroom_id,
+        student_id
+    )
+
+);
+
+
+CREATE INDEX IF NOT EXISTS
+    idx_investigation_classrooms_classroom
+
+ON investigation_classrooms(
+    classroom_id,
+    student_id
+);
+
+
+-- Ensure that the investigation owner matches
+-- the student enrolled in the classroom.
+
+CREATE TRIGGER IF NOT EXISTS
+    validate_investigation_classroom_owner
+
+BEFORE INSERT ON investigation_classrooms
+
+FOR EACH ROW
+
+WHEN NOT EXISTS (
+
+    SELECT 1
+
+    FROM investigations
+
+    WHERE investigation_id = NEW.investigation_id
+
+        AND student_id = NEW.student_id
+
+)
+
+BEGIN
+
+    SELECT RAISE(
+        ABORT,
+        'Investigation student does not match enrollment'
+    );
+
+END;
+
+
+-- Classroom attribution must remain immutable.
+
+CREATE TRIGGER IF NOT EXISTS
+    prevent_investigation_classroom_update
+
+BEFORE UPDATE ON investigation_classrooms
+
+FOR EACH ROW
+
+BEGIN
+
+    SELECT RAISE(
+        ABORT,
+        'Investigation classroom attribution is immutable'
+    );
+
+END;
+
+
+
