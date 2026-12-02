@@ -39,6 +39,34 @@ from api.storage.learning_memory import (
     summarize_learning_profile,
     build_history_context,
 )
+from api.planning.learning_planner import (
+    build_learning_plan,
+    SKILL_PRIORITY,
+    SKILL_OBJECTIVES,
+)
+
+from api.planning.exploration_context import (
+    build_exploration_context,
+)
+
+from api.schemas.planning import LearningPlan
+
+from api.planning.reflection import (
+    build_research_gap_context,
+)
+
+from api.workflows.prediction_reflection import (
+    run_prediction_reflection,
+)
+
+from api.planning.continuation import (
+    build_continuation_context,
+)
+
+from api.workflows.continuation import (
+    run_followup_selection,
+)
+
 DEMO_PASSAGE = (
     "Plastic waste can travel through rivers "
     "into oceans. Marine animals sometimes "
@@ -48,6 +76,13 @@ DEMO_PASSAGE = (
 DEMO_OBJECTIVE = (
     "Distinguish claims from evidence "
     "and recognize cause and effect."
+)
+
+DEMO_ELIGIBLE_SKILLS = (
+    "vocabulary",
+    "sentence_comprehension",
+    "inferential_comprehension",
+    "evidence_organization",
 )
 
 
@@ -263,18 +298,24 @@ def run_adaptive_learning(
     store,
     learning_memory,
     investigation,
+    learning_plan: LearningPlan,
 ):
 
     observations = []
     previous_prompts = []
     learning_events = []
 
-    target_skill = "evidence_organization"
-    support_mode = "standard"
+    target_skill = learning_plan.target_skill
+
+    support_mode = learning_plan.support_mode
+
     support_focus = (
-        "Help the student understand one important "
-        "discovery from their research."
+        learning_plan.activity_goal
+        + "\n"
+        + learning_plan.learning_evidence_needed
     )
+
+    route_reason = learning_plan.selection_reason
     if evidence.status == "insufficient":
         support_focus = (
             "Help the student understand what the "
@@ -284,7 +325,7 @@ def run_adaptive_learning(
             "information we have not found."
         )
 
-    max_activities = 2
+    max_activities = learning_plan.max_activities
 
     for activity_number in range(max_activities):
 
@@ -293,7 +334,10 @@ def run_adaptive_learning(
             f"{activity_number + 1} started"
         )
 
-        
+        print(
+            "[PLANNER] Activity target: "
+            f"{target_skill}"
+        )
         activity = generate_activity(
             investigation_id=investigation_id,
             passage=DEMO_PASSAGE,
@@ -307,7 +351,30 @@ def run_adaptive_learning(
             previous_prompts=previous_prompts,
             support_focus=(
                 support_focus
+
+                + "\n\nResearch constraints:\n"
+
+                + (
+                    "Use only the available evidence. "
+                    "Preserve any unresolved research gaps. "
+                    "Do not require information that "
+                    "Research has not established."
+                )
+
+                + "\n\nActivity design constraints:\n"
+
+                + (
+                    "Teach the target skill through "
+                    "the student's investigation. "
+                    "Use plausible alternative answers. "
+                    "Do not place the exact answer "
+                    "in the introductory learning support. "
+                    "Do not treat supported selection "
+                    "as independent comprehension."
+                )
+
                 + "\n\nEarlier learning history:\n"
+
                 + build_history_context(
                     learning_memory,
                     target_skill,
@@ -324,6 +391,17 @@ def run_adaptive_learning(
 
         observations.append(result.observation)
         previous_prompts.append(activity.prompt)
+        investigation["activity_planning"].append({
+            "activity_id": activity.id,
+
+            "target_skill": target_skill,
+
+            "support_mode": support_mode,
+
+            "selection_reason": route_reason,
+
+            "support_focus": support_focus,
+        })
 
         learning_events.append({
             "activity": activity.model_dump(
@@ -357,55 +435,132 @@ def run_adaptive_learning(
         if activity_number == max_activities - 1:
             break
 
-        if result.next_action == "scaffold_vocab":
 
-            print("\nLet's explore a helpful word.")
+        if result.next_action in (
+            "scaffold_vocab",
+            "scaffold_sentence",
+            "retry_activity",
+        ):
 
-            target_skill = "vocabulary"
-            support_mode = "targeted"
-            support_focus = (
-                "Explain an important unfamiliar word "
-                "using context and a simple example."
+            print(
+                "\nLet's explore another helpful clue."
             )
 
-        elif result.next_action == "scaffold_sentence":
+            requested_skill = {
+                "scaffold_vocab": "vocabulary",
 
-            print("\nLet's look at that idea another way.")
+                "scaffold_sentence": (
+                    "sentence_comprehension"
+                ),
 
-            target_skill = "sentence_comprehension"
+                "retry_activity": activity.skill,
+            }[result.next_action]
+
+            if (
+                requested_skill
+                not in learning_plan.eligible_skills
+            ):
+
+                requested_skill = activity.skill
+
+            target_skill = requested_skill
+
             support_mode = "targeted"
-            support_focus = (
-                "Use a shorter sentence to explain "
-                "one relationship in the research."
+
+            route_reason = (
+                f"response_route:{result.next_action}"
             )
 
-        elif result.next_action == "retry_activity":
-
-            print("\nLet's explore another clue.")
-
-            target_skill = activity.skill
-            support_mode = "targeted"
             support_focus = (
-                "Provide a simpler question about "
-                "the research. Focus on one idea "
-                "and use short answer options."
+                SKILL_OBJECTIVES[target_skill][
+                    "activity_goal"
+                ]
+
+                + "\n"
+
+                + (
+                    "Provide accessible support and "
+                    "a new opportunity to apply the idea. "
+                    "Do not assume a specific learning "
+                    "difficulty from the previous answer."
+                )
             )
 
         elif result.next_action == "verify_claim":
 
-            print("\nReady for another discovery?")
+            print(
+                "\nReady for another discovery?"
+            )
 
-            target_skill = "inferential_comprehension"
-            support_mode = "standard"
+            # Combine historical observation counts
+            # with responses recorded in this session.
+
+            updated_memory = {
+                "dimensions": {
+                    skill: dict(dimension)
+
+                    for skill, dimension in
+                    learning_memory[
+                        "dimensions"
+                    ].items()
+                }
+            }
+
+            for observation in observations:
+
+                dimension = updated_memory[
+                    "dimensions"
+                ][observation.skill]
+
+                dimension["practice_responses"] += 1
+
+                if observation.result == "correct":
+
+                    dimension[
+                        "practice_answer_key_matches"
+                    ] += 1
+
+                if observation.hint_used:
+
+                    dimension["hints_used"] += 1
+
+            next_plan = build_learning_plan(
+                learning_memory=updated_memory,
+
+                curriculum_objective=(
+                    learning_plan.curriculum_objective
+                ),
+
+                eligible_skills=(
+                    learning_plan.eligible_skills
+                ),
+
+                max_activities=(
+                    learning_plan.max_activities
+                ),
+            )
+
+            target_skill = next_plan.target_skill
+
+            support_mode = next_plan.support_mode
+
+            route_reason = (
+                "coverage_replan:"
+                + next_plan.selection_reason
+            )
+
             support_focus = (
-                "Ask a new reasoning question based "
-                "on the available research. Help the "
-                "student distinguish supported findings "
-                "from unsupported conclusions."
+                next_plan.activity_goal
+
+                + "\n"
+
+                + next_plan.learning_evidence_needed
             )
 
         else:
+
             break
+
 
     print("\n" + "=" * 50)
     print("YOUR DISCOVERY JOURNEY")
@@ -590,6 +745,23 @@ def run_investigation():
         profile_before
     )
 
+    learning_plan = build_learning_plan(
+        learning_memory=learning_memory,
+
+        curriculum_objective=DEMO_OBJECTIVE,
+
+        eligible_skills=DEMO_ELIGIBLE_SKILLS,
+
+        max_activities=2,
+    )
+
+    exploration_context = build_exploration_context(
+        curiosity_profile=curiosity_before,
+
+        learning_plan=learning_plan,
+    )
+
+
     print("\n" + "=" * 50)
     print("DeepDive - Discover Something New")
     print("=" * 50)
@@ -633,12 +805,34 @@ def run_investigation():
 
     print("\n[AGENT] Curiosity started")
 
+    
+    print(
+        "\n[PLANNER] Selected literacy target: "
+        f"{learning_plan.target_skill}"
+    )
+
+    print(
+        "[PLANNER] Selection reason: "
+        f"{learning_plan.selection_reason}"
+    )
+
+    print(
+        "[PLANNER] Activity budget: "
+        f"{learning_plan.max_activities}"
+    )
+
     curiosity_result = generate_questions(
         passage=DEMO_PASSAGE,
+
         objective=DEMO_OBJECTIVE,
+
         passage_id="passage_001",
+
         objective_id="objective_001",
+
+        exploration_context=exploration_context,
     )
+
 
     print("[AGENT] Curiosity completed")
 
@@ -679,6 +873,15 @@ def run_investigation():
         "learning_events": [],
         "question_shared": False,
         "learning_memory_before": learning_memory,
+        "learning_plan": learning_plan.model_dump(
+            mode="json"
+        ),
+        "exploration_context": exploration_context,
+        "activity_planning": [],
+        "research_gap_context": None,
+        "prediction_reflection": None,
+        "continuation_context": None,
+        "continuation": None,
         "next_action": None,
         "stop_reason": None,
     }
@@ -692,12 +895,14 @@ def run_investigation():
 
     try:
 
-        curiosity_store.register_root_question(
-            investigation_id=investigation_id,
+        root_node_id = (
+            curiosity_store.register_root_question(
+                investigation_id=investigation_id,
 
-            student_id=student_id,
+                student_id=student_id,
 
-            question=selected_question,
+                question=selected_question,
+            )
         )
 
         print(
@@ -720,6 +925,11 @@ def run_investigation():
         
         investigation["evidence"] = (
             evidence.model_dump(mode="json")
+        )
+        investigation["research_gap_context"] = (
+            build_research_gap_context(
+                evidence
+            )
         )
 
         store.save_checkpoint(
@@ -818,15 +1028,162 @@ def run_investigation():
 
         learning_state = run_adaptive_learning(
             investigation_id=investigation_id,
+
             selected_question=selected_question,
+
             prediction=prediction,
+
             evidence=evidence,
+
             store=store,
+
             learning_memory=learning_memory,
+
             investigation=investigation,
+
+            learning_plan=learning_plan,
         )
 
         investigation.update(learning_state)
+
+        reflection = run_prediction_reflection(
+            investigation_id=investigation_id,
+
+            original_prediction=prediction,
+
+            evidence=evidence,
+        )
+
+        investigation["prediction_reflection"] = (
+            reflection.model_dump(
+                mode="json"
+            )
+        )
+
+        store.save_checkpoint(
+            investigation_id=investigation_id,
+
+            state=investigation,
+        )
+
+        continuation_context = (
+            build_continuation_context(
+                exploration_context=(
+                    exploration_context
+                ),
+
+                current_question=(
+                    selected_question.question
+                ),
+
+                evidence=evidence,
+
+                reflection=reflection,
+            )
+        )
+
+        investigation["continuation_context"] = (
+            continuation_context
+        )
+
+        print(
+            "\n[AGENT] Curiosity continuation started"
+        )
+
+        try:
+
+            continuation_result = generate_questions(
+                passage=DEMO_PASSAGE,
+
+                objective=DEMO_OBJECTIVE,
+
+                passage_id=(
+                    selected_question.passage_id
+                ),
+
+                objective_id=(
+                    selected_question.objective_id
+                ),
+
+                exploration_context=(
+                    continuation_context
+                ),
+            )
+
+        except RuntimeError as error:
+
+            print(
+                "\n[CURIOSITY] Follow-up generation "
+                "unavailable."
+            )
+
+            print(
+                "Your completed learning activities "
+                "and discoveries are still saved."
+            )
+
+            print(
+                f"[WARNING] {type(error).__name__}"
+            )
+
+            investigation["continuation"] = {
+                "suggestions": [],
+
+                "selected_followup": None,
+
+                "student_decision": None,
+
+                "status": "generation_unavailable",
+            }
+
+        else:
+
+            print(
+                "[AGENT] Curiosity continuation "
+                "completed"
+            )
+
+            investigation["continuation"] = (
+                run_followup_selection(
+                    curiosity_store=curiosity_store,
+
+                    investigation_id=(
+                        investigation_id
+                    ),
+
+                    student_id=student_id,
+
+                    root_node_id=root_node_id,
+
+                    current_question=(
+                        selected_question.question
+                    ),
+
+                    questions=(
+                        continuation_result.questions
+                    ),
+                )
+            )
+
+            investigation["continuation"][
+                "status"
+            ] = "completed"
+
+        store.save_checkpoint(
+            investigation_id=investigation_id,
+
+            state=investigation,
+        )
+
+        print(
+            "\n[CURIOSITY] Continuation state saved"
+        )
+
+        
+        print(
+            "\n[REFLECTION] Student reflection saved"
+        )
+
 
         profile_after = store.get_learning_profile(
             student_id

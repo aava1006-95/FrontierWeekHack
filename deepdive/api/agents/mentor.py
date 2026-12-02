@@ -249,6 +249,21 @@ def generate_mentor_brief(
         "next_action": investigation["next_action"],
 
         "activity_context": activity_context,
+        "learning_plan": investigation.get(
+            "learning_plan"
+        ),
+
+        "activity_planning": investigation.get(
+            "activity_planning", []
+        ),
+
+        "prediction_reflection": investigation.get(
+            "prediction_reflection"
+        ),
+
+        "research_gap_context": investigation.get(
+            "research_gap_context"
+        ),
 
         "previous_learning_history": (
             investigation.get(
@@ -263,6 +278,25 @@ def generate_mentor_brief(
         ),
 
         "interpretation_constraints": [
+                        "Prediction reflections are student "
+            "self-reports, not scored literacy "
+            "observations.",
+
+            "Selecting a discovery does not "
+            "establish independent evidence "
+            "evaluation.",
+
+            "Research gaps describe missing "
+            "information, not student learning "
+            "difficulties.",
+
+            "Do not infer prediction correctness "
+            "from research coverage.",
+
+            "Use the Learning Plan to explain "
+            "the intended instructional objective, "
+            "not to claim a demonstrated deficit.",
+            
             "Describe the actual selected response.",
             "Multiple-choice selection does not "
             "establish that a student independently "
