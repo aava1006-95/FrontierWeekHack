@@ -1,0 +1,276 @@
+"""Interactive synthetic classroom run. Run from deepdive/."""
+import json
+from uuid import uuid4
+from agent_framework import Executor, WorkflowBuilder, WorkflowContext, handler
+from .foundry import invoke
+from .validators import require, validate_questions, validate_groups, release_allowed, student_view
+
+
+def show(label, value):
+    print("\n" + label)
+    print(json.dumps(value, ensure_ascii=False, indent=2))
+
+
+def ask(label):
+    return json.loads(input(label + "\nJSON> "))
+
+
+def confirm(label):
+    return input(label + " [yes/no] ").strip().lower() == "yes"
+
+
+def collect(questions):
+    responses = []
+    for q in questions:
+        show("Student question", student_view(q))
+        answer = ask("Enter option ID as a JSON string, list of IDs, or item-to-option object. null skips.")
+        if answer is None:
+            continue
+        kind = q["response_type"]
+        field = {"single_select": "selected_option", "multi_select": "selected_options",
+                 "matching": "matches", "selectable_fill_in_the_blank": "selected_answers",
+                 "fill_in_the_blank": "selected_answers", "sentence_ordering": "selected_order"}[kind]
+        if kind in {"single_select", "multi_select"}:
+            options = {o["option_id"] for o in q["options"]}
+            values = [answer] if kind == "single_select" else answer
+            require(isinstance(values, list) and bool(values) and set(values) <= options, "Invalid selection")
+            unsure = {o["option_id"] for o in q["options"] if "not sure" in o["text"].lower()}
+            require(not (set(values) & unsure and len(values) > 1), "Uncertainty must be selected alone")
+        elif kind == "matching":
+            options = {o["option_id"] for o in q["matching_options"]}
+            require(isinstance(answer, dict) and set(answer) == {i["item_id"] for i in q["matching_items"]}
+                    and set(answer.values()) <= options, "Invalid matches")
+        elif kind in {"selectable_fill_in_the_blank", "fill_in_the_blank"}:
+            require(isinstance(answer, dict) and set(answer) == {b["blank_id"] for b in q["blanks"]},
+                    "Invalid blank IDs")
+            for blank in q["blanks"]:
+                require(answer[blank["blank_id"]] in {o["option_id"] for o in blank["options"]},
+                        "Invalid blank answer")
+        id_field = "question_id" if "question_id" in q else "activity_id"
+        responses.append({id_field: q[id_field], "response_id": uuid4().hex,
+                          field: answer, "attempt": 1, "support_used": "none", "synthetic": True})
+    return responses
+
+
+async def call(role, state, **payload):
+    result = await invoke(role, {"synthetic": True, "lesson": state["lesson"], **payload})
+    state.setdefault("calls", []).append({"role": role, "mode": payload.get("mode"), "output": result})
+    return result
+
+
+class Curiosity(Executor):
+    @handler
+    async def run(self, state: dict, ctx: WorkflowContext[dict]) -> None:
+        for student in state["students"]:
+            result = await call("curiosity", state, student=student)
+            questions = result["questions"]
+            show("Student " + student["id"] + " — curiosity", student_view(questions))
+            index = int(input("Choose question number (1-based): ")) - 1
+            require(0 <= index < len(questions), "Invalid question selection")
+            student["selected_question"] = questions[index]["question"]
+        await ctx.send_message(state)
+
+
+class Preparation(Executor):
+    @handler
+    async def run(self, state: dict, ctx: WorkflowContext[dict]) -> None:
+        records = []
+        for student in state["students"]:
+            common = {"mode": "prior_knowledge", "student": student,
+                      "selected_question": student["selected_question"]}
+            assessment = await call("discovery", state, **common, student_responses=[])
+            qs, key = assessment["prior_knowledge_questions"], assessment["teacher_only_answer_key"]
+            validate_questions(qs, key)
+            show("Teacher-only assessment review", assessment)
+            require(confirm("Are these questions and answer keys accurate?"), "Teacher rejected assessment")
+            responses = collect(qs)
+            result = await call("discovery", state, **common, prior_knowledge_questions=qs,
+                                teacher_only_answer_key=key, student_responses=responses,
+                                assessment_context={"teacher_validated_questions": True,
+                                                    "teacher_instruction_completed": False})
+            result["student_responses"] = responses
+            records.append(result)
+        state["prior_knowledge_observations"] = records
+        prep = await call("discovery", state, mode="preparation", students=state["students"],
+                          prior_knowledge_observations=records, approved_evidence=state["approved_evidence"],
+                          approved_domains=state["lesson"]["approved_domains"])
+        drafts = prep["draft_learning_materials"]
+        require(sorted(d["student_id"] for d in drafts) == sorted(s["id"] for s in state["students"]),
+                "Draft coverage mismatch")
+        state["preparation"] = prep
+        show("Teacher-only preparation", prep)
+        await ctx.send_message(state)
+
+
+class TeacherGate(Executor):
+    @handler
+    async def run(self, state: dict, ctx: WorkflowContext[dict]) -> None:
+        require(confirm("Approve preparation?"), "Preparation rejected; no release")
+        notes = ask("Enter actual instructional notes as a JSON list of strings")
+        require(isinstance(notes, list) and all(isinstance(n, str) for n in notes), "Invalid notes")
+        require(confirm("Has introductory instruction actually been completed?"), "Instruction incomplete")
+        state["teacher_instruction"] = {
+            "review_id": uuid4().hex, "decision": "approved", "instruction_completed": True,
+            "instructional_notes": notes, "modifications": [],
+            "confirmed_content_objectives": [o["id"] for o in state["lesson"]["content_objectives"]],
+            "confirmed_language_objectives": [o["id"] for o in state["lesson"]["language_objectives"]],
+            "synthetic": True}
+        await ctx.send_message(state)
+
+
+class Exploration(Executor):
+    @handler
+    async def run(self, state: dict, ctx: WorkflowContext[dict]) -> None:
+        materials = []
+        review = state["teacher_instruction"]
+        for student in state["students"]:
+            sid = student["id"]
+            draft = next(d for d in state["preparation"]["draft_learning_materials"] if d["student_id"] == sid)
+            changes = ask(f"Teacher modifications for {sid} (JSON list of strings, [] for none)")
+            require(isinstance(changes, list) and all(isinstance(c, str) for c in changes), "Invalid modifications")
+            per_review = {**review, "decision": "edited_and_approved" if changes else "approved",
+                          "modifications": changes}
+            result = await call("discovery", state, mode="exploration", student=student,
+                                selected_question=student["selected_question"], draft_learning_material=draft,
+                                teacher_review=per_review, approved_evidence=state["approved_evidence"],
+                                approved_domains=state["lesson"]["approved_domains"])
+            require(result.get("student_id") == sid and result.get("student_material_released") is True,
+                    "Agent did not produce eligible material")
+            # Model release flags are proposals, not authorization.
+            result["student_material_released"] = False
+            mid = uuid4().hex
+            result["material_id"] = mid
+            show("Teacher-only final candidate", result)
+            require(confirm("Approve this exact final reading and all student-facing fields?"), "Final material rejected")
+            final_review = {**per_review, "approved_material_ids": [mid]}
+            require(release_allowed(final_review, mid), "Release gate failed")
+            result.update(student_material_released=True, teacher_approved=True,
+                          approved_review_id=review["review_id"], teacher_review=final_review)
+            materials.append(result)
+            show("Student reading", student_view({k: result[k] for k in
+                 ("title", "mini_reading", "vocabulary", "knowledge_to_share") if k in result}))
+        state["approved_discovery_records"] = materials
+        await ctx.send_message(state)
+
+
+class StudentLearning(Executor):
+    @handler
+    async def run(self, state: dict, ctx: WorkflowContext[dict]) -> None:
+        content, language, individual = [], [], []
+        for student in state["students"]:
+            sid = student["id"]
+            material = next(m for m in state["approved_discovery_records"] if m["student_id"] == sid)
+            prior = next(r for r in state["prior_knowledge_observations"] if r["student_id"] == sid)
+            generated = await call("student_partner", state, mode="individual", student=student,
+                                   teacher_instruction=state["teacher_instruction"], discovery_record=material,
+                                   prior_knowledge_observations=prior["content_observations"],
+                                   selected_question=student["selected_question"],
+                                   assessment_constraints={"content_check_questions": 3,
+                                     "foundational_language_activities": 2, "allow_content_text_input": False,
+                                     "allow_short_productive_language_responses": False,
+                                     "maximum_activity_minutes": 8})
+            require(generated.get("status") == "ready" and generated.get("student_id") == sid, "Individual mode failed")
+            qs, key = generated["content_check_questions"], generated["teacher_only_content_answer_key"]
+            validate_questions(qs, key)
+            show("Teacher-only activity review", generated)
+            require(confirm("Approve all activities and answer keys?"), "Activities rejected")
+            language_keys = {k["activity_id"]: k for k in generated["teacher_only_language_answer_key"]}
+            student_records = []
+            for kind, activities, keys, field in [
+                ("content", qs, key, "question_id"),
+                ("language", generated["activities"], language_keys, "activity_id")]:
+                for activity in activities:
+                    # Collect one activity at a time, with one optional supported retry.
+                    answers = collect([activity])
+                    if not answers:
+                        continue
+                    response = answers[0]
+                    args = {"mode": "feedback", "student": student, "assessment_type": kind,
+                            "objective_reference": activity["objective_reference"],
+                            "approved_material_reference": material["material_id"],
+                            "question" if kind == "content" else "activity": activity,
+                            "teacher_only_answer_key": keys[activity[field]],
+                            "approved_evidence": state["approved_evidence"]}
+                    for attempt in (1, 2):
+                        feedback = await call("student_partner", state, **args, student_response=response)
+                        feedback.update(student_id=sid, response_id=response["response_id"],
+                                        attempt=response["attempt"], support_used=response["support_used"],
+                                        synthetic=True, raw_response=response)
+                        (content if kind == "content" else language).append(feedback)
+                        student_records.append(feedback)
+                        show("Student feedback", {k: feedback[k] for k in ("feedback", "hint") if k in feedback})
+                        if attempt == 2 or not feedback.get("retry_recommended"):
+                            break
+                        retry = collect([activity])
+                        if not retry:
+                            break
+                        args["previous_attempt"] = response
+                        args["support_provided"] = {"type": "agent_feedback", "description": feedback.get("hint", feedback.get("feedback"))}
+                        response = {**retry[0], "attempt": 2, "support_used": "agent_feedback"}
+            show("Communication preparation", student_view(generated["communication_preparation"]))
+            individual.append({"student_id": sid, "observations": student_records,
+                               "communication_preparation": generated["communication_preparation"],
+                               "knowledge_to_share": material["knowledge_to_share"]})
+        state.update(post_learning_content_observations=content, language_learning_observations=language,
+                     individual_learning_records=individual)
+        await ctx.send_message(state)
+
+
+class Collaboration(Executor):
+    @handler
+    async def run(self, state: dict, ctx: WorkflowContext[dict]) -> None:
+        willing = [s for s in state["students"] if confirm(f"Is {s['id']} available and willing to collaborate?")]
+        groups = []
+        if len(willing) >= 2:
+            ids = {s["id"] for s in willing}
+            proposal = await call("student_partner", state, mode="pair", students=willing,
+                                  individual_learning_records=[r for r in state["individual_learning_records"] if r["student_id"] in ids],
+                                  approved_discovery_records=[r for r in state["approved_discovery_records"] if r["student_id"] in ids],
+                                  teacher_constraints={"available_minutes": 15})
+            groups = proposal["groups"]
+            validate_groups(groups, list(ids))
+            show("Teacher-only group proposal", proposal)
+        approved = bool(groups) and confirm("Approve proposed groups?")
+        if approved:
+            show("Collaborative tasks", student_view([{k: g[k] for k in
+                 ("group_id", "student_ids", "shared_question", "roles", "collaborative_task",
+                  "supported_participation_options") if k in g} for g in groups]))
+        else:
+            print("No approved peer groups. Offer teacher-assisted participation or defer.")
+        observations = ask("Enter actual teacher observations as JSON list, [] if none")
+        require(isinstance(observations, list), "Expected observation list")
+        state["collaboration_records"] = {"proposed_groups": groups,
+            "teacher_approved_groups": groups if approved else [],
+            "actual_teacher_observations": observations,
+            "status": "observations_recorded" if observations else "not_assessed"}
+        await ctx.send_message(state)
+
+
+class TeacherPartner(Executor):
+    @handler
+    async def run(self, state: dict, ctx: WorkflowContext[dict, dict]) -> None:
+        report = await call("teacher_partner", state, mode="teacher_review",
+                            **{k: state[k] for k in ("students", "prior_knowledge_observations",
+                                "teacher_instruction", "approved_discovery_records",
+                                "post_learning_content_observations", "language_learning_observations",
+                                "collaboration_records", "approved_evidence")},
+                            teacher_feedback=ask("Teacher feedback (JSON object)"),
+                            independent_exit_responses=[],
+                            next_lesson_constraints={"duration_minutes": 45,
+                                "minimum_collaboration_minutes": 15,
+                                "maximum_individual_digital_activity_minutes": 10,
+                                "include_independent_exit_activity": True})
+        show("Teacher-only next lesson proposal", report)
+        state["teacher_report"] = report
+        state["next_cycle_approved"] = confirm("Approve proposed next cycle?")
+        await ctx.yield_output(state)
+
+
+def build_workflow():
+    nodes = [Curiosity(id="curiosity"), Preparation(id="preparation"), TeacherGate(id="teacher_gate"),
+             Exploration(id="exploration"), StudentLearning(id="student_learning"),
+             Collaboration(id="collaboration"), TeacherPartner(id="teacher_partner")]
+    builder = WorkflowBuilder(start_executor=nodes[0])
+    for left, right in zip(nodes, nodes[1:]):
+        builder.add_edge(left, right)
+    return builder.build()
