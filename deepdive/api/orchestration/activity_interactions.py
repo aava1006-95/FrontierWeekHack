@@ -17,6 +17,8 @@ from api.schemas.sensemaking import (
     ActivitySubmission,
 )
 
+from api.planning.activity_presentation import presentation_metadata
+
 from api.tools.assessment import (
     evaluate_activity,
 )
@@ -73,6 +75,8 @@ def get_activity_view(
 
     return {
         "activity_id": activity.id,
+
+        "presentation": presentation_metadata(activity),
 
         "material": material,
 
