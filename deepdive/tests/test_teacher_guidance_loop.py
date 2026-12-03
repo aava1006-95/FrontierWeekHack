@@ -13,7 +13,10 @@ from api.storage.teacher_guidance import get_approved_guidance
 
 from test_investigation_preparation import db_path, prepare
 from test_persistent_graph import persistent_agent_mocks, reach_teacher, respond
-from test_orchestration_persistence import make_persistent_research_state, complete_research
+from test_orchestration_persistence import complete_research
+from test_curiosity_executor import make_questions
+from api.orchestration.executors.curiosity import execute_curiosity
+from api.orchestration.student_interactions import select_question, select_prediction
 from test_sensemaking_executor import make_initial_activity
 
 EDIT = "Use short clear examples and vary answer positions."
@@ -70,20 +73,15 @@ def test_guidance_scoped_to_teacher_and_classroom(db_path):
 
 def test_guidance_reaches_generator_and_is_versioned(db_path):
     review(db_path)
-    state = complete_research(make_persistent_research_state(db_path))
+    prepared = prepare(db_path, eligible_skills=["vocabulary"])
+    choices = make_questions()
+    choices.questions[0].question = "How can litter move during a rainstorm?"
+    state = asyncio.run(execute_curiosity(prepared, question_generator=Mock(return_value=choices)))
+    state = select_question(state, question_id="question_1")
+    state = select_prediction(state, prediction_id="prediction_1")
+    state = complete_research(state)
     activity = make_initial_activity(state).model_copy(update={"guidance_version": 1})
     generator = Mock(return_value=activity)
-    # The new plan may select another skill after the previous observations.
-    # Use an explicit vocabulary-only preparation for this generator fixture.
-    if state.learning_plan.target_skill != "vocabulary":
-        from api.orchestration.state_updates import update_state
-        from api.planning.learning_planner import build_learning_plan
-        state = update_state(state, learning_plan=build_learning_plan(
-            learning_memory=state.learning_memory_before,
-            curriculum_objective=state.curriculum_objective,
-            eligible_skills=["vocabulary"], max_activities=3,
-        ))
-        generator.return_value = make_initial_activity(state).model_copy(update={"guidance_version": 1})
     pending = asyncio.run(execute_sensemaking(state, activity_generator=generator))
     assert generator.call_args.kwargs["teacher_guidance"] == EDIT
     assert generator.call_args.kwargs["guidance_version"] == 1
