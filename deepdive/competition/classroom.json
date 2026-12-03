@@ -1,0 +1,53 @@
+{
+  "synthetic": true,
+  "lesson": {
+    "grade": 7,
+    "title": "Animal migration",
+    "reading": "Some animals travel long distances during different seasons. This movement is called migration. Many birds migrate when food becomes scarce. Some whales travel to warmer waters to have their young. Scientists can use tracking devices to study where animals travel. These journeys help animals meet different needs.",
+    "content_goal": "Explain why animals migrate and how scientists study migration.",
+    "language_goals": [
+      "Use context clues to explain vocabulary",
+      "Use because to express cause and effect",
+      "Share an evidence-based explanation with a peer"
+    ],
+    "approved_domains": [
+      "noaa.gov",
+      "usgs.gov"
+    ],
+    "source_policy": "Use only teacher-provided reading until approved source extracts or a restricted retrieval tool are configured. Do not invent citations."
+  },
+  "students": [
+    {
+      "id": "S01",
+      "english_support": "beginning",
+      "interests": [
+        "birds"
+      ],
+      "language_goal": "vocabulary in context"
+    },
+    {
+      "id": "S02",
+      "english_support": "developing",
+      "interests": [
+        "maps"
+      ],
+      "language_goal": "context clues"
+    },
+    {
+      "id": "S03",
+      "english_support": "intermediate",
+      "interests": [
+        "tracking technology"
+      ],
+      "language_goal": "causal conjunctions"
+    },
+    {
+      "id": "S04",
+      "english_support": "advanced",
+      "interests": [
+        "whales"
+      ],
+      "language_goal": "evidence-based explanation"
+    }
+  ]
+}
