@@ -250,6 +250,12 @@ async def execute_sensemaking(
         probe.stage,
     )
 
+    guidance = state.learning_memory_before.get('approved_guidance')
+    guidance_kwargs = ({
+        'guidance_version': guidance['version'],
+        'teacher_guidance': guidance['guidance'],
+    } if guidance else {})
+
     activity = await asyncio.to_thread(
         generator,
 
@@ -288,6 +294,7 @@ async def execute_sensemaking(
         support_focus=support_focus,
 
         probe_plan=probe,
+        **guidance_kwargs,
     )
 
     activity = validate_probe_activity(
@@ -307,6 +314,9 @@ async def execute_sensemaking(
             previous_activities
         ),
     )
+
+    if activity.guidance_version != (guidance['version'] if guidance else 0):
+        raise ValueError('Activity guidance version mismatch')
 
     if (
         activity.investigation_id
