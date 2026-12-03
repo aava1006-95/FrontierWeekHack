@@ -3,6 +3,8 @@ import asyncio
 import json
 import logging
 import os
+import time
+from openai import RateLimitError
 
 AGENTS = {
     "curiosity": "deepdive-connection-curiosity",
@@ -23,6 +25,26 @@ def parse_response(raw: str) -> dict:
     return result
 
 
+def create_with_backoff(client, request):
+    for attempt in range(5):
+        try:
+            return client.with_options(max_retries=0).responses.create(input=json.dumps(request))
+        except RateLimitError as exc:
+            if attempt == 4:
+                raise
+            headers = exc.response.headers
+            try:
+                delay = float(headers.get("retry-after-ms", "0")) / 1000
+                delay = max(delay, float(headers.get("retry-after", "0")))
+            except ValueError:
+                delay = 0
+            delay = max(delay, 30 * (2 ** attempt))
+            if delay > 300:
+                raise RuntimeError("Azure requested a retry delay over five minutes; resume from checkpoint later") from exc
+            log.warning("Azure rate limit; retry %s/4 in %.0f seconds", attempt + 1, delay)
+            time.sleep(delay)
+
+
 def _invoke(role: str, payload: dict) -> dict:
     from api.agents.client import create_project_client
 
@@ -30,7 +52,8 @@ def _invoke(role: str, payload: dict) -> dict:
         with project.get_openai_client(agent_name=AGENTS[role]) as client:
             request = dict(payload)
             for attempt in range(1, 4):
-                response = client.responses.create(input=json.dumps(request))
+                log.info("Invoking role=%s mode=%s", role, payload.get("mode", "-"))
+                response = create_with_backoff(client, request)
                 if response.status != "completed":
                     raise RuntimeError(f"{role}: response status {response.status}; id={response.id}")
                 raw = response.output_text or ""
