@@ -643,7 +643,7 @@ def test_restore_pending_teacher_review(
         assert count_rows(
             db_path,
             "teacher_guidance",
-        ) == 0
+        ) == 1
 
     with persistent_agent_mocks(state) as mocks:
 
