@@ -12,40 +12,73 @@ def show(label, value):
 
 
 def ask(label):
-    return json.loads(input(label + "\nJSON> "))
+    while True:
+        raw = input(label + "\nJSON> ").strip()
+        try:
+            return json.loads(raw)
+        except ValueError:
+            print("Invalid or empty JSON. Try again; use [] for an empty list.")
 
 
 def confirm(label):
-    return input(label + " [yes/no] ").strip().lower() == "yes"
+    while True:
+        answer = input(label + " [yes/no] ").strip().lower()
+        if answer in {"yes", "no", "y", "n"}:
+            return answer in {"yes", "y"}
+        print("Enter yes or no.")
 
 
 def collect(questions):
     responses = []
     for q in questions:
         show("Student question", student_view(q))
-        answer = ask("Enter option ID as a JSON string, list of IDs, or item-to-option object. null skips.")
-        if answer is None:
-            continue
         kind = q["response_type"]
         field = {"single_select": "selected_option", "multi_select": "selected_options",
                  "matching": "matches", "selectable_fill_in_the_blank": "selected_answers",
                  "fill_in_the_blank": "selected_answers", "sentence_ordering": "selected_order"}[kind]
-        if kind in {"single_select", "multi_select"}:
-            options = {o["option_id"] for o in q["options"]}
-            values = [answer] if kind == "single_select" else answer
-            require(isinstance(values, list) and bool(values) and set(values) <= options, "Invalid selection")
-            unsure = {o["option_id"] for o in q["options"] if "not sure" in o["text"].lower()}
-            require(not (set(values) & unsure and len(values) > 1), "Uncertainty must be selected alone")
-        elif kind == "matching":
-            options = {o["option_id"] for o in q["matching_options"]}
-            require(isinstance(answer, dict) and set(answer) == {i["item_id"] for i in q["matching_items"]}
-                    and set(answer.values()) <= options, "Invalid matches")
-        elif kind in {"selectable_fill_in_the_blank", "fill_in_the_blank"}:
-            require(isinstance(answer, dict) and set(answer) == {b["blank_id"] for b in q["blanks"]},
-                    "Invalid blank IDs")
-            for blank in q["blanks"]:
-                require(answer[blank["blank_id"]] in {o["option_id"] for o in blank["options"]},
-                        "Invalid blank answer")
+        while True:
+            raw = input("Answer (A, A,B, M1=O1,M2=O2, or JSON; type skip to omit): ").strip()
+            if not raw:
+                print("Please enter an answer, or type skip.")
+                continue
+            if raw.lower() in {"skip", "null"}:
+                answer = None
+                break
+            try:
+                try:
+                    answer = json.loads(raw)
+                except ValueError:
+                    if kind == "single_select":
+                        answer = raw
+                    elif kind in {"multi_select", "sentence_ordering"}:
+                        answer = [x.strip() for x in raw.split(",")]
+                    else:
+                        answer = dict(x.strip().split("=", 1) for x in raw.split(","))
+                if kind == "single_select" and isinstance(answer, int):
+                    answer = str(answer)
+                if kind in {"multi_select", "sentence_ordering"} and isinstance(answer, str):
+                    answer = [answer]
+                if kind in {"single_select", "multi_select"}:
+                    options = {o["option_id"] for o in q["options"]}
+                    values = [answer] if kind == "single_select" else answer
+                    require(isinstance(values, list) and bool(values) and set(values) <= options, "Invalid selection")
+                    unsure = {o["option_id"] for o in q["options"] if "not sure" in o["text"].lower()}
+                    require(not (set(values) & unsure and len(values) > 1), "Uncertainty must be selected alone")
+                elif kind == "matching":
+                    options = {o["option_id"] for o in q["matching_options"]}
+                    require(isinstance(answer, dict) and set(answer) == {i["item_id"] for i in q["matching_items"]}
+                            and set(answer.values()) <= options, "Invalid matches")
+                elif kind in {"selectable_fill_in_the_blank", "fill_in_the_blank"}:
+                    require(isinstance(answer, dict) and set(answer) == {b["blank_id"] for b in q["blanks"]},
+                            "Invalid blank IDs")
+                    for blank in q["blanks"]:
+                        require(answer[blank["blank_id"]] in {o["option_id"] for o in blank["options"]},
+                                "Invalid blank answer")
+                break
+            except (ValueError, TypeError):
+                print("Invalid selection. Check the displayed IDs and try again.")
+        if answer is None:
+            continue
         id_field = "question_id" if "question_id" in q else "activity_id"
         responses.append({id_field: q[id_field], "response_id": uuid4().hex,
                           field: answer, "attempt": 1, "support_used": "none", "synthetic": True})
@@ -65,8 +98,13 @@ class Curiosity(Executor):
             result = await call("curiosity", state, student=student)
             questions = result["questions"]
             show("Student " + student["id"] + " — curiosity", student_view(questions))
-            index = int(input("Choose question number (1-based): ")) - 1
-            require(0 <= index < len(questions), "Invalid question selection")
+            while True:
+                try:
+                    index = int(input("Choose question number (1-based): ")) - 1
+                    require(0 <= index < len(questions), "Invalid question selection")
+                    break
+                except ValueError:
+                    print("Enter a valid question number.")
             student["selected_question"] = questions[index]["question"]
         await ctx.send_message(state)
 
