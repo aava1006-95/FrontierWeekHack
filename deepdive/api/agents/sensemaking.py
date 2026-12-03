@@ -23,6 +23,8 @@ from api.schemas.sensemaking import (
 )
 
 
+from api.planning.activity_presentation import QUALITY_INSTRUCTIONS, vary_answer_position
+
 AGENT_NAME = "deepdive-sensemaking"
 
 
@@ -558,7 +560,7 @@ def generate_activity(
             previous_activity_context
         ),
 
-        "support_focus": support_focus,
+        "support_focus": support_focus + "\n\n" + QUALITY_INSTRUCTIONS,
 
         "probe_plan": (
             probe_plan.model_dump(
@@ -668,7 +670,7 @@ def generate_activity(
                             "Probe activity checks passed"
                         )
 
-                        return activity
+                        return vary_answer_position(activity, previous_activities)
 
                     # Legacy activity validation.
                     # Retained for compatibility until
@@ -752,7 +754,7 @@ def generate_activity(
                         "[VALIDATION] Activity checks passed"
                     )
 
-                    return activity
+                    return vary_answer_position(activity, previous_activities)
 
                 except (
                     ValidationError,
