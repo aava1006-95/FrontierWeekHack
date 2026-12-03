@@ -115,3 +115,16 @@ At the Step 63 baseline, the four hosted agents completed a live investigation i
 DeepDive makes curiosity the starting point rather than a reward for completing a quiz. It uses agent specialization for flexible content and research, deterministic services for reliable control, and persistent human approval for teacher-directed adaptation. The intended product is a connected student discovery and teacher planning loop, not simply a chatbot with four prompts.
 
 Competition eligibility, pre-existing project rules and submission requirements must be confirmed with the event organizers.
+
+## Live competition acceptance — December 2, 2026 (US Eastern)
+
+Developer-reported Azure Cloud Shell execution verified the following on the competition branch, including the Sensemaking provenance-repair change in commit 2347c55:
+
+- All four hosted agents executed through FastAPI and Microsoft Agent Framework.
+- Investigation `investigation_7a43dbfd7d4e` completed with NOAA/EPA retrieval, three vocabulary observations (incorrect initial, correct scaffold, correct independent), reflection, selected follow-up, and teacher-edited approval.
+- A scaffold generation failed provenance validation after the initial response had been persisted. After the repair-payload change and server restart, checkpoint restoration generated a valid scaffold without resubmitting the response. This demonstrates recovery in this case, not guaranteed recovery from every failure.
+- The original Mentor draft was retained as superseded, its linked revision approved, and guidance version 1 persisted.
+- Teacher-only classroom insights returned five synthetic students, one observed student, four discoveries, and no invented shared-topic connections. Live classroom Mentor returned a sentence comprehension mission requiring teacher approval.
+- Investigation `investigation_017dcef8ca44` reached its initial sentence comprehension activity with insufficient research explicitly identifying four missing areas. SQLite showed the approved guidance text in preparation memory and guidance_version=1 on pending activity `activity_f680d879f9b6`. This verifies versioned guidance handoff, not semantic compliance or educational effectiveness.
+
+Outstanding: unexpected HTTP 409 during the first prediction transition (subsequent GET showed progress); restoration can execute unfinished work, including agent calls. Semantic evaluation identified overconfident research sufficiency in the first investigation, overly similar vocabulary transfer contexts, ambiguous causal sentence relationships, and overly strong Mentor inference about instructional effects. The classroom baseline proposal also needs separation of pre-instruction and supported responses. Multi-student shared-topic connections were not exercised live. Classroom mission approval is not persisted. No deterministic generation fallback is implemented. Post-repair regression suite and backup confirmation are pending at documentation time; the earlier 588-test suite passed in Codespaces and Cloud Shell before the repair change.
