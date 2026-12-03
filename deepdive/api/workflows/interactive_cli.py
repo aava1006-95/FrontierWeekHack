@@ -291,8 +291,7 @@ def collect_teacher_review(request):
     )
 
     print(
-        "\nApproval is recorded but does not "
-        "yet activate future teacher guidance."
+        "\nApproved guidance applies to future investigations in this classroom."
     )
 
     decision = choose_option([
@@ -610,8 +609,7 @@ def display_completion(session):
         )
 
         print(
-            "\nGuidance has not yet been activated "
-            "for future investigations."
+            "\nApproved guidance is available for future investigations in this classroom."
         )
 
 
