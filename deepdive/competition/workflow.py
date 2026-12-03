@@ -1,5 +1,6 @@
 """Interactive synthetic classroom run. Run from deepdive/."""
 import json
+import logging
 from uuid import uuid4
 from agent_framework import Executor, WorkflowBuilder, WorkflowContext, handler
 from .foundry import invoke
@@ -91,13 +92,63 @@ async def call(role, state, **payload):
     return result
 
 
+async def validated_call(role, state, validate, **payload):
+    """Regenerate invalid proposals before any teacher or student sees them."""
+    request = dict(payload)
+    for attempt in range(1, 4):
+        result = await call(role, state, **request)
+        try:
+            validate(result)
+            return result
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            logging.getLogger(__name__).warning(
+                "Rejected proposal role=%s mode=%s attempt=%s: %s",
+                role, payload.get("mode"), attempt, exc)
+            if attempt == 3:
+                raise RuntimeError(f"{role}: no valid proposal after three attempts: {exc}") from exc
+            request = {**payload, "validation_feedback":
+                       f"Previous proposal rejected: {exc}. Regenerate the full object. "
+                       "For matching, allow_option_reuse must be true when correct matches repeat, "
+                       "and reusable_options must list every reusable option ID. "
+                       "Prefer single_select or multi_select if matching is ambiguous. "
+                       "Keep answer keys accurate and include an uncertainty option."}
+
+
+def validate_prior_proposal(result, sid):
+    require(result.get("student_id") == sid, "Wrong student ID")
+    require(result.get("status") == "awaiting_responses", "Expected awaiting_responses")
+    validate_questions(result["prior_knowledge_questions"], result["teacher_only_answer_key"])
+
+
+def validate_individual_proposal(result, sid):
+    require(result.get("status") == "ready" and result.get("student_id") == sid, "Individual mode failed")
+    validate_questions(result["content_check_questions"], result["teacher_only_content_answer_key"])
+    activities = result["activities"]
+    keys = result["teacher_only_language_answer_key"]
+    require(len(activities) == 2 and len(keys) == 2, "Expected two language activities and keys")
+    require({a["activity_id"] for a in activities} == {k["activity_id"] for k in keys}, "Language key mismatch")
+    for a in activities:
+        kind = a["response_type"]
+        require(kind in {"single_select", "multi_select", "matching", "selectable_fill_in_the_blank", "fill_in_the_blank"}, "Use selectable language activities")
+        require("objective_reference" in a, "Missing language objective")
+        if kind in {"fill_in_the_blank", "selectable_fill_in_the_blank"}:
+            require(bool(a.get("blanks")) and all(b.get("blank_id") and b.get("options") for b in a["blanks"]),
+                    "Fill-in-the-blank must include explicit selectable blanks and option IDs")
+        elif kind == "matching":
+            require(bool(a.get("matching_items")) and bool(a.get("matching_options")), "Missing matching fields")
+        else:
+            require(bool(a.get("options")), "Missing selection options")
+    require(bool(result["communication_preparation"]), "Missing communication preparation")
+
+
 class Curiosity(Executor):
     @handler
     async def run(self, state: dict, ctx: WorkflowContext[dict]) -> None:
         for student in state["students"]:
             result = await call("curiosity", state, student=student)
             questions = result["questions"]
-            show("Student " + student["id"] + " — curiosity", student_view(questions))
+            show("Student " + student["id"] + " — curiosity",
+                 [{k: q[k] for k in ("id", "question") if k in q} for q in questions])
             while True:
                 try:
                     index = int(input("Choose question number (1-based): ")) - 1
@@ -116,7 +167,11 @@ class Preparation(Executor):
         for student in state["students"]:
             common = {"mode": "prior_knowledge", "student": student,
                       "selected_question": student["selected_question"]}
-            assessment = await call("discovery", state, **common, student_responses=[])
+            assessment = await validated_call("discovery", state,
+                lambda result: validate_prior_proposal(result, student["id"]),
+                **common, student_responses=[],
+                assessment_constraints={"allowed_response_types": ["single_select", "multi_select"],
+                                        "prefer_single_select": True, "include_unsure_option": True})
             qs, key = assessment["prior_knowledge_questions"], assessment["teacher_only_answer_key"]
             validate_questions(qs, key)
             show("Teacher-only assessment review", assessment)
@@ -199,7 +254,9 @@ class StudentLearning(Executor):
             sid = student["id"]
             material = next(m for m in state["approved_discovery_records"] if m["student_id"] == sid)
             prior = next(r for r in state["prior_knowledge_observations"] if r["student_id"] == sid)
-            generated = await call("student_partner", state, mode="individual", student=student,
+            generated = await validated_call("student_partner", state,
+                                   lambda result: validate_individual_proposal(result, sid),
+                                   mode="individual", student=student,
                                    teacher_instruction=state["teacher_instruction"], discovery_record=material,
                                    prior_knowledge_observations=prior["content_observations"],
                                    selected_question=student["selected_question"],
