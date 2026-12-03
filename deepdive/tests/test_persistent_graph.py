@@ -769,7 +769,7 @@ def test_teacher_approval_persists_final_outcome(
         assert count_rows(
             db_path,
             "teacher_guidance",
-        ) == 0
+        ) == 1
 
     with persistent_agent_mocks(state):
 
