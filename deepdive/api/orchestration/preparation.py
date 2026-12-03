@@ -1,6 +1,8 @@
 
 from uuid import uuid4
 
+from api.storage.teacher_guidance import get_approved_guidance
+
 from api.orchestration.state import (
     InvestigationState,
 )
@@ -111,6 +113,13 @@ def prepare_investigation(
             learning_profile
         )
     )
+
+    guidance = get_approved_guidance(
+        student_id=student_id, classroom_id=classroom_id,
+        teacher_id=teacher_id, db_path=store.db_path,
+    )
+    if guidance is not None:
+        learning_memory['approved_guidance'] = guidance
 
     curiosity_profiles = CuriosityProfileStore(
         store.db_path
