@@ -1,10 +1,28 @@
 """Interactive synthetic classroom run. Run from deepdive/."""
 import json
 import logging
+import os
+from pathlib import Path
 from uuid import uuid4
 from agent_framework import Executor, WorkflowBuilder, WorkflowContext, handler
 from .foundry import invoke
 from .validators import require, validate_questions, validate_groups, release_allowed, student_view
+
+
+STAGES = ("curiosity", "preparation", "teacher_gate", "exploration", "student_learning", "collaboration", "teacher_partner")
+
+
+def checkpoint(state, next_stage):
+    """Persist only synthetic demo state, atomically, outside the repository."""
+    require(state.get("synthetic") is True, "Checkpoint requires synthetic state")
+    path = Path(os.environ.get("DEEPDIVE_CHECKPOINT", str(Path.home() / ".deepdive-checkpoint.json")))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as handle:
+        json.dump({"version": 1, "next_stage": next_stage, "state": state}, handle, ensure_ascii=False)
+    os.replace(temporary, path)
+    print(f"Checkpoint saved: {next_stage}", flush=True)
 
 
 def show(label, value):
@@ -157,6 +175,7 @@ class Curiosity(Executor):
                 except ValueError:
                     print("Enter a valid question number.")
             student["selected_question"] = questions[index]["question"]
+        checkpoint(state, "preparation")
         await ctx.send_message(state)
 
 
@@ -192,6 +211,7 @@ class Preparation(Executor):
                 "Draft coverage mismatch")
         state["preparation"] = prep
         show("Teacher-only preparation", prep)
+        checkpoint(state, "teacher_gate")
         await ctx.send_message(state)
 
 
@@ -208,6 +228,7 @@ class TeacherGate(Executor):
             "confirmed_content_objectives": [o["id"] for o in state["lesson"]["content_objectives"]],
             "confirmed_language_objectives": [o["id"] for o in state["lesson"]["language_objectives"]],
             "synthetic": True}
+        checkpoint(state, "exploration")
         await ctx.send_message(state)
 
 
@@ -243,6 +264,7 @@ class Exploration(Executor):
             show("Student reading", student_view({k: result[k] for k in
                  ("title", "mini_reading", "vocabulary", "knowledge_to_share") if k in result}))
         state["approved_discovery_records"] = materials
+        checkpoint(state, "student_learning")
         await ctx.send_message(state)
 
 
@@ -293,7 +315,10 @@ class StudentLearning(Executor):
                                         synthetic=True, raw_response=response)
                         (content if kind == "content" else language).append(feedback)
                         student_records.append(feedback)
-                        show("Student feedback", {k: feedback[k] for k in ("feedback", "hint") if k in feedback})
+                        public_feedback = feedback.get("feedback", "")
+                        if isinstance(public_feedback, dict):
+                            public_feedback = public_feedback.get("student_facing", "")
+                        show("Student feedback", {"feedback": public_feedback})
                         if attempt == 2 or not feedback.get("retry_recommended"):
                             break
                         retry = collect([activity])
@@ -308,6 +333,7 @@ class StudentLearning(Executor):
                                "knowledge_to_share": material["knowledge_to_share"]})
         state.update(post_learning_content_observations=content, language_learning_observations=language,
                      individual_learning_records=individual)
+        checkpoint(state, "collaboration")
         await ctx.send_message(state)
 
 
@@ -338,18 +364,22 @@ class Collaboration(Executor):
             "teacher_approved_groups": groups if approved else [],
             "actual_teacher_observations": observations,
             "status": "observations_recorded" if observations else "not_assessed"}
+        checkpoint(state, "teacher_partner")
         await ctx.send_message(state)
 
 
 class TeacherPartner(Executor):
     @handler
     async def run(self, state: dict, ctx: WorkflowContext[dict, dict]) -> None:
+        if "teacher_feedback" not in state:
+            state["teacher_feedback"] = ask("Teacher feedback (JSON object)")
+        checkpoint(state, "teacher_partner")
         report = await call("teacher_partner", state, mode="teacher_review",
                             **{k: state[k] for k in ("students", "prior_knowledge_observations",
                                 "teacher_instruction", "approved_discovery_records",
                                 "post_learning_content_observations", "language_learning_observations",
                                 "collaboration_records", "approved_evidence")},
-                            teacher_feedback=ask("Teacher feedback (JSON object)"),
+                            teacher_feedback=state["teacher_feedback"],
                             independent_exit_responses=[],
                             next_lesson_constraints={"duration_minutes": 45,
                                 "minimum_collaboration_minutes": 15,
@@ -358,13 +388,15 @@ class TeacherPartner(Executor):
         show("Teacher-only next lesson proposal", report)
         state["teacher_report"] = report
         state["next_cycle_approved"] = confirm("Approve proposed next cycle?")
+        checkpoint(state, "complete")
         await ctx.yield_output(state)
 
 
-def build_workflow():
+def build_workflow(start_stage="curiosity"):
     nodes = [Curiosity(id="curiosity"), Preparation(id="preparation"), TeacherGate(id="teacher_gate"),
              Exploration(id="exploration"), StudentLearning(id="student_learning"),
              Collaboration(id="collaboration"), TeacherPartner(id="teacher_partner")]
+    nodes = nodes[STAGES.index(start_stage):]
     builder = WorkflowBuilder(start_executor=nodes[0])
     for left, right in zip(nodes, nodes[1:]):
         builder.add_edge(left, right)
