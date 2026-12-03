@@ -1,6 +1,8 @@
 
 import json
 
+from api.storage.teacher_guidance import complete_reviewed_investigation
+
 from api.orchestration.state import (
     InvestigationState,
 )
@@ -812,7 +814,11 @@ class InvestigationPersistence:
         )
 
 
-        if state.is_terminal:
+        if state.is_terminal and state.teacher_review_decision is not None:
+
+            complete_reviewed_investigation(state, snapshot, self.db_path)
+
+        elif state.is_terminal:
 
             self.learning.complete_investigation(
                 investigation_id=(
