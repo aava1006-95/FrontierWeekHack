@@ -1,0 +1,67 @@
+{
+  "synthetic": true,
+  "lesson": {
+    "grade": 7,
+    "title": "Ocean waste",
+    "duration_minutes": 45,
+    "teacher_instruction_minutes": 15,
+    "objectives": [
+      {
+        "id": "L01",
+        "skill": "setting",
+        "description": "Identify time and place using clues in a narrative passage."
+      },
+      {
+        "id": "L02",
+        "skill": "cause_and_effect",
+        "description": "Identify a cause and its effect using evidence in a passage."
+      }
+    ],
+    "content_objective": "Explain how waste can enter waterways and affect marine environments.",
+    "approved_domains": [
+      "noaa.gov",
+      "epa.gov"
+    ],
+    "reading": "Waste left on land can be carried by rain into waterways. Some waterways flow into the ocean. Marine animals can encounter discarded plastic. People can reduce waste by disposing of it properly.",
+    "source_policy": "Teacher-provided illustrative curriculum text only; external facts require approved evidence. Fictional examples must be labeled."
+  },
+  "students": [
+    {
+      "id": "S01",
+      "interests": [
+        "basketball"
+      ],
+      "english_support": "beginning"
+    },
+    {
+      "id": "S02",
+      "interests": [
+        "Minecraft",
+        "building"
+      ],
+      "english_support": "developing"
+    },
+    {
+      "id": "S03",
+      "interests": [
+        "animals"
+      ],
+      "english_support": "intermediate"
+    },
+    {
+      "id": "S04",
+      "interests": [
+        "music"
+      ],
+      "english_support": "advanced"
+    },
+    {
+      "id": "S05",
+      "interests": [
+        "travel",
+        "maps"
+      ],
+      "english_support": "developing"
+    }
+  ]
+}
