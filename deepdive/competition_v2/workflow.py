@@ -63,7 +63,19 @@ def lookup(records, sid):
 async def warmup(s):
     records = []
     for student in s["students"]:
-        p = await call(s, "curiosity", "interest_warmup", assessment_validator(s, student), student=student)
+        # Isolate the baseline warm-up from the shared curriculum topic.
+        warmup_lesson = {
+            "grade": s["lesson"]["grade"],
+            "objectives": s["lesson"]["objectives"],
+        }
+        p = await call(
+            s,
+            "curiosity",
+            "interest_warmup",
+            assessment_validator(s, student),
+            lesson=warmup_lesson,
+            student=student,
+        )
         require(p.get("fictional") is True, "Warm-up must be labeled fictional")
         approved_assessment(p)
         responses = [collect(q, p["teacher_only_answer_key"][q["question_id"]]) for q in p["questions"]]
