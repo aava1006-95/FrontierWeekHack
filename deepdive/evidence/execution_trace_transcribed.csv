@@ -1,0 +1,14 @@
+agent,mode,status,duration_seconds
+curiosity,interest_warmup,ok,9.152
+discovery,baseline_assessment,ok,7.831
+teacher_partner,baseline_report,ok,16.342
+discovery,learning_preparation,ok,6.839
+curiosity,curriculum_curiosity,ok,5.175
+discovery,exploration,ok,7.372
+student_partner,individual,ok,7.697
+student_partner,feedback,ok,4.901
+student_partner,feedback,ok,4.232
+student_partner,feedback,ok,3.672
+student_partner,exit_assessment,ok,8.934
+teacher_partner,teacher_review,invalid_json,28.072
+teacher_partner,teacher_review,ok,26.450

@@ -1,130 +1,100 @@
-# DeepDive — curiosity-driven literacy
+# DeepDive V2 — From curiosity to connection
 
-A synthetic-data competition prototype for grades 6–8. DeepDive connects students' questions to evidence-based reading activities and teacher-directed instructional planning. It is not a diagnostic tool or a validated literacy intervention.
+**Microsoft Agent-a-thon | Architect track | Synthetic classroom prototype**
 
-## Architecture
+Today's students can access information in seconds. DeepDive connects individual curiosity to common learning goals, so middle school students learn with one another rather than in isolated AI learning paths.
+
+**Personalize twice:** (1) familiar interests introduce a foundational literacy skill; (2) after explicit teacher instruction, reconnect interests to a shared curriculum and complementary collaboration tasks.
+
+## Start here for judging
+
+- [Technical design and implementation notes](docs/technical_design.md)
+- [Evidence and verification index](evidence/README.md)
+- [Recorded execution trace — screenshot transcription](evidence/execution_trace_transcribed.csv)
+- [Four agent contracts](competition_v2/AGENTS.md)
+- [Ten-stage workflow](competition_v2/workflow.py)
+- [Deterministic contracts](competition_v2/contracts.py) and [offline tests](competition_v2/test_contracts.py)
+- [Pinned implementation baseline](https://github.com/aava1006-95/FrontierWeekHack/tree/ebfc57daf639412df29a3ed4497a555805a777a6/deepdive/competition_v2)
+
+**Recorded evidence (developer-reported, not a fresh independent rerun):** four Foundry agents running; ten stages reached; twelve successful logical calls; thirteen generation attempts including one invalid JSON response and successful retry; nine passing offline tests. The teacher dashboard is an offline, rule-based prototype, not a connected frontend. One recorded synthetic student case and four illustrative cases are shown in the submission. No real student outcomes are claimed.
+
+## Solution architecture
 
 ```mermaid
 flowchart TD
-    UI["Student Explorer / Teacher Studio (planned Next.js)"] --> API["FastAPI demo API"]
-    API --> W["Microsoft Agent Framework: deepdive_persistent_v1"]
-    W --> C["Foundry Curiosity"]
-    W --> R["Foundry Research"]
-    W --> S["Foundry Sensemaking"]
-    W --> M["Foundry Mentor"]
-    R --> E["Restricted live retrieval: EPA, NOAA, UNEP"]
-    W --> P["Deterministic planning, validation and assessment"]
-    W --> DB["SQLite: investigations, observations, curiosity graph, teacher guidance"]
-    W --> CP["Native file checkpoints"]
-    API --> CI["Classroom insights and mission planner"]
-    CI --> M
-    DB --> CI
-    DB --> P
+    H["Teacher / synthetic student operator"] --> W["Microsoft Agent Framework<br/>10 sequential executors"]
+    W --> C["Curiosity"]
+    W --> D["Discovery"]
+    W --> S["Student Partner"]
+    W --> T["Teacher Partner"]
+    W <--> P["Python scoring, validation<br/>and shared state"]
+    W --> K["Local checkpoint JSON"]
+    C --> F["Foundry adapter / JSONL traces"]
+    D --> F
+    S --> F
+    T --> F
+    U["Offline teacher dashboard<br/>Recorded and illustrative data"] -. "Not live-connected" .- W
 ```
 
-The frontend is not implemented yet. The API and CLI use the same persistent workflow. Four specialized hosted Foundry agents share the deployed GPT-5-mini model; deterministic Python services own assessment, policy and persistence.
+The four separately hosted prompt agents are invoked through the Foundry adapter using structured JSON proposals. They exchange information through orchestration and shared state, not autonomous peer-to-peer messaging. Teacher approval and deterministic checks retain authority over assessments and materials.
 
-| Agent | Responsibility | Boundary |
+| Agent | Responsibility | Handoff |
 |---|---|---|
-| Curiosity | Personalized question choices and continuation suggestions | Student chooses; predictions are ungraded |
-| Research | Restricted source retrieval and evidence cards | Exact quotation and source validation; unresolved gaps remain visible |
-| Sensemaking | Contextual literacy activities and targeted support | Structured validation, deterministic answer-key scoring |
-| Mentor | Individual and classroom teaching recommendations | Human review required; no autonomous guidance approval |
+| Curiosity | Interest warmups and topic choices | Assessment or selected topic |
+| Discovery | Interpret scores and prepare grounded materials | Learning requirements, approved reading candidates |
+| Student Partner | Practice, feedback, grouping and exit assessment | Scored records and proposed groups |
+| Teacher Partner | Teaching priorities and next lesson | Evidence-based teacher report and proposals |
 
 ## Workflow
 
-1. Prepare an investigation from curriculum, curiosity and literacy history, with a snapshot of any classroom-scoped approved guidance.
-2. Curiosity proposes questions; student selects one and a prediction.
-3. Research retrieves evidence. Blocked or unusable evidence ends the workflow safely; partial evidence can proceed with stated gaps.
-4. Sensemaking generates an initial probe, optionally a scaffolded application, and an independent transfer check, within the activity budget.
-5. The student reflects and chooses a possible next question.
-6. Mentor proposes an individual recommendation using actual recorded observations.
-7. The workflow suspends for teacher review. The teacher approves, edits or rejects.
-8. Approved guidance is versioned and loaded in subsequent investigations. An edited recommendation preserves the original draft and links its revision.
-
-Native Agent Framework checkpoints preserve suspended interactions. SQLite preserves educational history independently. Teacher approval and terminal investigation completion share a SQLite transaction. Other workflow/checkpoint writes are not globally atomic.
-
-## Code map
-
-| Directory | Purpose |
+| Round | Stages |
 |---|---|
-| api/agents | Foundry adapters and structured generation |
-| api/orchestration | Stateful graph, executors, student/teacher interactions and recovery |
-| api/planning | Instructional planning, validation, activity presentation, classroom mission selection |
-| api/schemas | Pydantic contracts |
-| api/storage | SQLite storage, discovery projections, literacy history, approved guidance, API ownership |
-| api/tools | Retrieval and deterministic assessment |
-| api/main.py | FastAPI application |
-| tests | Offline regression and mocked HTTP workflow tests |
+| Foundational skills | 1 Warmup → 2 Baseline → 3 Teacher instruction |
+| Shared curriculum | 4 Preparation → 5 Curiosity → 6 Exploration → 7 Practice → 8 Collaboration → 9 Exit → 10 Report |
 
-The classroom insights projection includes classroom-attributed records, selected branches and source-backed discoveries. Shared normalized AI search labels are candidate connections, not verified interests. Classroom Mentor receives aggregate coverage and candidate topics rather than roster names; free text may still contain personal information. Its recommendation is a proposal, not an automatic classroom assignment.
+Teacher/operator approvals are required at assessment/material and instruction gates. Python distinguishes correct, incorrect, uncertain and missing responses, preserving supported-retry metadata. Collaboration requires at least two willing students; the recorded S01 run can reach the stage via the no-group fallback. A stage checkpoint supports resuming incomplete work.
 
-## Local run (synthetic demo only)
+## Reproduce the prototype
 
-From the repository root, create/activate a virtual environment and install dependencies:
+From the repository root on this branch:
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate
 python -m pip install -r deepdive/requirements.txt
 cd deepdive
-python -m pytest tests/ -q
+python -m pytest competition_v2/test_contracts.py -q
 ```
 
-Tests supply dummy Foundry configuration. Live execution requires Azure authentication, a configured project endpoint and existing hosted agents. On Azure Cloud Shell use the repository setup script and existing project configuration. Never commit .env, tokens, database files or checkpoints.
-
-Configure separate private demo credentials, and use isolated storage for acceptance testing:
+Offline tests require no Azure calls. For a live run, configure a private `deepdive/.env` with `PROJECT_CONNECTION_STRING` set to the Foundry project endpoint. Authenticate to Azure with access to that project (DefaultAzureCredential). Create the four agents from [AGENTS.md](competition_v2/AGENTS.md) using the specified GPT-5-mini deployment and exact agent names. From `deepdive/`:
 
 ```bash
-umask 077
-export DEEPDIVE_TEACHER_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
-export DEEPDIVE_STUDENT_TOKEN_001="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
-export DEEPDIVE_DB_PATH="$HOME/deepdive-acceptance/deepdive.db"
-export DEEPDIVE_CHECKPOINT_DIR="$HOME/deepdive-acceptance/checkpoints"
-mkdir -p "$HOME/deepdive-acceptance"
-python -m uvicorn api.main:app --host 127.0.0.1 --port 8000 --workers 1
+python -m competition_v2.demo --student S01
+# Resume the latest incomplete run:
+python -m competition_v2.demo --resume
+ls -lt ~/.deepdive-v2/
 ```
 
-Use Authorization: Bearer with the corresponding credential. Tokens are configured at startup. Do not publish the forwarded port or embed credentials in frontend JavaScript. API documentation: /docs and /openapi.json. The API is a single-worker demo, not production identity federation.
+The operator simulates both teacher and student; use synthetic data only. The latest checkpoint is replaced by a new run; preserve necessary private artifacts before starting another. A completed checkpoint exits without rerunning.
 
-## API sequence
+## Observability, evaluation and responsible AI
 
-- Student: POST /investigations with student_id, then use the returned interaction.request_id and POST /investigations/{id}/respond.
-- For question, prediction, reflection and continuation send action=select and selection_id.
-- For activities send activity_id and action=submit_response with selection_id, or action=request_hint with no selection_id.
-- GET /investigations/{id} restores the current interaction. Stale request IDs return 409.
-- Teacher: GET /teacher/reviews, GET /investigations/{id}, then POST /teacher/reviews/{id}/decision with request_id, decision and edited_guidance only for edited decisions.
-- GET /students/{id}/profile shows teacher-visible approved guidance for the assigned class.
-- GET /investigations/{id}/graph exposes discovery provenance.
-- GET /classrooms/{id}/insights and POST /classrooms/{id}/mission support teacher planning.
+The adapter appends trace/span IDs, role, mode, attempt, response ID, duration, token usage and status to local JSONL. Invalid JSON is retried up to three attempts; selected contract failures are separately retried up to three proposals. The reused rate-limit helper also has bounded retries. Trace status `ok` is not proof of educational correctness.
 
-## Evidence and limitations
+Offline tests cover scoring outcomes, retry metadata, assessment keys, quotation validation and group coverage. Teacher-only answer keys, exact source quotation checks and approval gates are implemented; semantic grounding, age-appropriate quality, genuinely independent transfer, privacy/security, classroom-scale cost/latency and cloud observability remain future work. Do not publish raw checkpoints, credentials or real student data.
 
-At the Step 63 baseline, the four hosted agents completed a live investigation including separate-process checkpoint recovery and teacher editing. At the competition API milestone, 588 automated tests and local API startup/health/auth checks were reported passing by the developer. The HTTP tests use mocked hosted agent outputs. Live validation of the new API, classroom Mentor mode and guidance handoff remains required.
+## Repository map
 
-- Activity formats remain single-selection, with skill-specific presentation metadata; semantic ambiguity and distractor quality require human evaluation.
-- Versioned teacher guidance is passed to the model, but compliance is not guaranteed. Earlier Step 63 approvals are not automatically migrated.
-- File checkpoints and database contain sensitive records and are not application-encrypted. Single-process locking is not distributed concurrency protection.
-- Demo bearer credentials are not production school authentication. Do not use real student data.
-- Profiles record observations, not mastery, diagnoses or demonstrated educational improvement.
-- No production deployment, peer collaboration, or frontend is claimed. Classroom plans are not persistently approved yet.
-- Formal agent tracing and semantic quality evaluation remain future work.
+| Path | Purpose |
+|---|---|
+| `competition_v2/` | Current competition implementation |
+| `docs/technical_design.md` | Technical solution and design decisions |
+| `evidence/` | Recorded evidence index and trace transcription |
+| `docs/legacy-v1-readme.md` | Preserved V1 documentation; not the current V2 results |
+| `api/`, `competition/`, `tests/` | Earlier implementation and reusable dependencies; separate from V2 evaluation |
 
-## Competition explanation
+## Impact and next steps
 
-DeepDive makes curiosity the starting point rather than a reward for completing a quiz. It uses agent specialization for flexible content and research, deterministic services for reliable control, and persistent human approval for teacher-directed adaptation. The intended product is a connected student discovery and teacher planning loop, not simply a chatbot with four prompts.
+Preliminary feedback from one teacher estimates preparation could decrease from 2–3 hours to about 1 hour (50–67% estimated reduction); this is not a controlled study. Next: teacher-reviewed semantic/regression evaluation, safe student data handling, load and cost measurement, and a sanitized report integration into the dashboard.
 
-Competition eligibility, pre-existing project rules and submission requirements must be confirmed with the event organizers.
-
-## Live competition acceptance — December 2, 2026 (US Eastern)
-
-Developer-reported Azure Cloud Shell execution verified the following on the competition branch, including the Sensemaking provenance-repair change in commit 2347c55:
-
-- All four hosted agents executed through FastAPI and Microsoft Agent Framework.
-- Investigation `investigation_7a43dbfd7d4e` completed with NOAA/EPA retrieval, three vocabulary observations (incorrect initial, correct scaffold, correct independent), reflection, selected follow-up, and teacher-edited approval.
-- A scaffold generation failed provenance validation after the initial response had been persisted. After the repair-payload change and server restart, checkpoint restoration generated a valid scaffold without resubmitting the response. This demonstrates recovery in this case, not guaranteed recovery from every failure.
-- The original Mentor draft was retained as superseded, its linked revision approved, and guidance version 1 persisted.
-- Teacher-only classroom insights returned five synthetic students, one observed student, four discoveries, and no invented shared-topic connections. Live classroom Mentor returned a sentence comprehension mission requiring teacher approval.
-- Investigation `investigation_017dcef8ca44` reached its initial sentence comprehension activity with insufficient research explicitly identifying four missing areas. SQLite showed the approved guidance text in preparation memory and guidance_version=1 on pending activity `activity_f680d879f9b6`. This verifies versioned guidance handoff, not semantic compliance or educational effectiveness.
-
-Outstanding: unexpected HTTP 409 during the first prediction transition (subsequent GET showed progress); restoration can execute unfinished work, including agent calls. Semantic evaluation identified overconfident research sufficiency in the first investigation, overly similar vocabulary transfer contexts, ambiguous causal sentence relationships, and overly strong Mentor inference about instructional effects. The classroom baseline proposal also needs separation of pre-instruction and supported responses. Multi-student shared-topic connections were not exercised live. Classroom mission approval is not persisted. No deterministic generation fallback is implemented. Post-repair regression suite and backup confirmation are pending at documentation time; the earlier 588-test suite passed in Codespaces and Cloud Shell before the repair change.
+**AI personalizes. Teachers guide. Students connect.**
